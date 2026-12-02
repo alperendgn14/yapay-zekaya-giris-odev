@@ -530,7 +530,7 @@ class HastaneArayuzu:
         kart2_dis, kart2 = self._modern_kart_olustur(
             ust_satir,
             "KRİTİK KAYNAK TAHSİSİ",
-            "Minimax & Alfa-Beta Budama",
+            "Minimax / Alfa-Beta",
             self.RENK_MOR,
         )
         kart2_dis.grid(row=0, column=1, sticky="nsew", padx=(0, 8))
@@ -552,8 +552,11 @@ class HastaneArayuzu:
             bg=self.RENK_KART,
             fg=self.RENK_METIN_KOYU,
             font=("Segoe UI", 9, "bold"),
+            anchor="w",
+            justify=tk.LEFT,
+            wraplength=255,
         )
-        self.atanan_birim_etiketi.pack(anchor="w", pady=(5, 2))
+        self.atanan_birim_etiketi.pack(fill=tk.X, anchor="w", pady=(5, 2))
 
         self.fayda_etiketi = tk.Label(
             kart2,
@@ -914,6 +917,7 @@ class HastaneArayuzu:
             bulundugu_konum=random.choice(uygun_baslangiclar),
         )
         self._hasta_nesnesini_forma_yaz(yeni_vaka)
+        self.vaka_secici.set(f"{kod} | {ad} (Rastgele Canlı Vaka)")
         self.analizi_calistir()
 
     def formu_temizle(self):
@@ -922,6 +926,7 @@ class HastaneArayuzu:
         self.girdi_degiskenleri["hasta_id"].set("AT-YENI")
         self.gogus_agrisi_var.set(False)
         self.konum_var.set("ACIL_GIRIS")
+        self.vaka_secici.set("Yeni Manuel Hasta Girişi")
 
     def analizi_calistir(self):
         if not self._hastane_durumunu_guncelle():
@@ -1076,9 +1081,9 @@ class HastaneArayuzu:
         for sira, (etiket, oran) in enumerate(duz_liste[:3]):
             y_ust = 6 + sira * 19
             oran_sinirli = max(0.0, min(1.0, oran))
-            self.uyelik_tuvali.create_text(6, y_ust + 6, text=etiket[:20], anchor="w", fill="#334155", font=("Segoe UI", 8))
+            self.uyelik_tuvali.create_text(6, y_ust + 6, text=etiket[:24], anchor="w", fill="#334155", font=("Segoe UI", 8))
 
-            bar_x1 = 122
+            bar_x1 = 136
             bar_x2 = genislik - 38
             if bar_x2 > bar_x1:
                 self.uyelik_tuvali.create_rectangle(bar_x1, y_ust + 2, bar_x2, y_ust + 11, fill="#e2e8f0", width=0)
@@ -1141,7 +1146,7 @@ class HastaneArayuzu:
 
         yatay_bosluk = 72
         ust_bosluk = 44
-        alt_bosluk = 32
+        alt_bosluk = 44
 
         ekran_konumlari = {}
         for dugum_id, nesne in dugumler.items():
@@ -1333,11 +1338,11 @@ class HastaneArayuzu:
             risk = "Düşük"
 
         uyelikler = {
-            "Vücut Isısı": {
+            "Sıcaklık": {
                 "normotermi": round(max(0.0, 1.0 - max(0.0, hasta.ates - 36.8) / 1.4), 2),
                 "hipertermi": round(min(1.0, max(0.0, hasta.ates - 37.5) / 1.8), 2),
             },
-            "Kalp Hızı": {
+            "Nabız": {
                 "sinüs": round(max(0.0, 1.0 - abs(hasta.nabiz - 76) / 38.0), 2),
                 "taşikardi": round(min(1.0, max(0.0, hasta.nabiz - 96) / 38.0), 2),
             },
