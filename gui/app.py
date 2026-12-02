@@ -1,5 +1,6 @@
 import os
 import sys
+import math
 import random
 import tkinter as tk
 from tkinter import ttk, messagebox
@@ -20,18 +21,54 @@ from models import (
 )
 
 
-VARSAYILAN_KONUMLAR = [
-    "ACIL_GIRIS",
-    "TRIYAJ_ALANI",
-    "KORIDOR_ZEMIN",
-    "POLIKLINIK_1",
-    "RADYOLOJI",
-    "LABORATUVAR",
+# diğer modüller tamamlanana kadar harita ve rota simülasyonunda kullanılacak gerçekçi yerleşke topolojisi
+ORNEK_YERLESKE_DUGUMLERI = {
+    "ACIL_GIRIS": Dugum("ACIL_GIRIS", "Acil Ambulans Girişi", 70, 210, 0),
+    "TRIYAJ_KIRMIZI": Dugum("TRIYAJ_KIRMIZI", "Triyaj ve Resüsitasyon", 205, 130, 0),
+    "POLIKLINIK_1": Dugum("POLIKLINIK_1", "Acil Muayene Polikliniği", 205, 275, 0),
+    "MERKEZ_KORIDOR": Dugum("MERKEZ_KORIDOR", "Zemin Ana Koridor", 355, 200, 0),
+    "RADYOLOJI_BT": Dugum("RADYOLOJI_BT", "Radyoloji ve Tomografi", 355, 90, 0),
+    "ACIL_GOZLEM": Dugum("ACIL_GOZLEM", "Acil Müşahade Ünitesi", 355, 295, 0),
+    "SEDYE_ASANSORU": Dugum("SEDYE_ASANSORU", "Acil Sedye Asansörü", 520, 195, 0),
+    "UST_KORIDOR": Dugum("UST_KORIDOR", "1. Kat Yoğun Bakım Koridoru", 680, 195, 1),
+    "KARDIYOLOJI_YBU": Dugum("KARDIYOLOJI_YBU", "Koroner Yoğun Bakım", 855, 95, 1),
+    "AMELIYATHANE_1": Dugum("AMELIYATHANE_1", "Acil Travma Ameliyathanesi", 855, 195, 1),
+    "DAHILIYE_SERVIS": Dugum("DAHILIYE_SERVIS", "Enfeksiyon ve İç Hastalıkları", 855, 295, 1),
+}
+
+ORNEK_YERLESKE_KENARLARI = [
+    ("ACIL_GIRIS", "TRIYAJ_KIRMIZI", 4),
+    ("ACIL_GIRIS", "POLIKLINIK_1", 5),
+    ("TRIYAJ_KIRMIZI", "MERKEZ_KORIDOR", 5),
+    ("TRIYAJ_KIRMIZI", "RADYOLOJI_BT", 6),
+    ("POLIKLINIK_1", "MERKEZ_KORIDOR", 4),
+    ("POLIKLINIK_1", "ACIL_GOZLEM", 5),
+    ("RADYOLOJI_BT", "MERKEZ_KORIDOR", 4),
+    ("RADYOLOJI_BT", "SEDYE_ASANSORU", 7),
+    ("MERKEZ_KORIDOR", "ACIL_GOZLEM", 4),
+    ("MERKEZ_KORIDOR", "SEDYE_ASANSORU", 5),
+    ("SEDYE_ASANSORU", "UST_KORIDOR", 8),
+    ("UST_KORIDOR", "KARDIYOLOJI_YBU", 5),
+    ("UST_KORIDOR", "AMELIYATHANE_1", 4),
+    ("UST_KORIDOR", "DAHILIYE_SERVIS", 6),
 ]
 
 
 class HastaneArayuzu:
-    """akıllı hastane karar destek ve navigasyon sistemi ana arayüz sınıfı."""
+    """akıllı hastane acil triyaj, kaynak tahsisi ve navigasyon konsolu."""
+
+    RENK_ARKAPLAN = "#f1f5f9"
+    RENK_SOL_PANEL = "#0f172a"
+    RENK_SOL_KUTU = "#1e293b"
+    RENK_SOL_KENAR = "#334155"
+    RENK_KART = "#ffffff"
+    RENK_KART_KENAR = "#cbd5e1"
+    RENK_METIN_KOYU = "#0f172a"
+    RENK_METIN_GRI = "#475569"
+    RENK_MAVI = "#2563eb"
+    RENK_MAVI_KOYU = "#1d4ed8"
+    RENK_TEAL = "#0d9488"
+    RENK_MOR = "#4f46e5"
 
     def __init__(self, pencere, koordinator=None, test_vakalari=None):
         self.pencere = pencere
@@ -50,10 +87,11 @@ class HastaneArayuzu:
 
         self.son_analiz_paketi = None
         self.secili_rota = []
+        self.secili_algoritma_adi = ""
 
         self._pencere_ayarla()
-        self._ust_baslik_olustur()
-        self._ana_govde_olustur()
+        self._ust_bar_olustur()
+        self._ana_duzeni_olustur()
 
         if self.test_vakalari:
             self.vaka_secici.current(0)
@@ -61,10 +99,16 @@ class HastaneArayuzu:
             self.analizi_calistir()
 
     def _pencere_ayarla(self):
-        self.pencere.title("ISE 315 - Akıllı Hastane ve Otonom Acil Müdahale Sistemi")
-        self.pencere.geometry("1380x840")
-        self.pencere.minsize(1180, 740)
-        self.pencere.configure(bg="#f2f4f8")
+        self.pencere.title("ISE 315 | Akıllı Hastane Acil Triyaj ve Otonom Sevk Konsolu")
+        self.pencere.geometry("1360x730")
+        self.pencere.minsize(1180, 660)
+        self.pencere.configure(bg=self.RENK_ARKAPLAN)
+
+        # ekran açıldığında pencereyi tam ekran / maksimize başlat
+        try:
+            self.pencere.state("zoomed")
+        except tk.TclError:
+            pass
 
         stil = ttk.Style()
         try:
@@ -72,349 +116,667 @@ class HastaneArayuzu:
         except tk.TclError:
             pass
 
-        stil.configure("TFrame", background="#f2f4f8")
-        stil.configure("TLabelframe", background="#ffffff", padding=8)
-        stil.configure("TLabelframe.Label", background="#ffffff", foreground="#1b365d", font=("Segoe UI", 10, "bold"))
-        stil.configure("TLabel", background="#ffffff", foreground="#222222", font=("Segoe UI", 9))
-        stil.configure("Kalin.TLabel", background="#ffffff", foreground="#1b365d", font=("Segoe UI", 9, "bold"))
-        stil.configure("Baslik.TLabel", background="#1b365d", foreground="#ffffff", font=("Segoe UI", 13, "bold"))
-        stil.configure("AltBaslik.TLabel", background="#1b365d", foreground="#dbe4f0", font=("Segoe UI", 9))
-        stil.configure("AnaButon.TButton", font=("Segoe UI", 10, "bold"), padding=6)
-        stil.configure("Treeview.Heading", font=("Segoe UI", 9, "bold"))
-        stil.configure("Treeview", rowheight=25, font=("Segoe UI", 9))
+        # klasik gri tablo görünümünü düz modern tablo başlığına çevir
+        stil.configure(
+            "Modern.Treeview",
+            background="#ffffff",
+            fieldbackground="#ffffff",
+            foreground=self.RENK_METIN_KOYU,
+            rowheight=24,
+            borderwidth=0,
+            font=("Segoe UI", 9),
+        )
+        stil.configure(
+            "Modern.Treeview.Heading",
+            background="#1e293b",
+            foreground="#f8fafc",
+            relief="flat",
+            borderwidth=0,
+            padding=(8, 5),
+            font=("Segoe UI", 9, "bold"),
+        )
+        stil.map(
+            "Modern.Treeview.Heading",
+            background=[("active", "#334155")],
+        )
+        stil.map(
+            "Modern.Treeview",
+            background=[("selected", "#dbeafe")],
+            foreground=[("selected", "#1e3a8a")],
+        )
 
-    def _ust_baslik_olustur(self):
-        ust_cerceve = tk.Frame(self.pencere, bg="#1b365d", padx=16, pady=10)
-        ust_cerceve.pack(side=tk.TOP, fill=tk.X)
+        stil.configure(
+            "Koyu.TCombobox",
+            fieldbackground="#ffffff",
+            background="#e2e8f0",
+            foreground="#0f172a",
+            arrowsize=13,
+        )
 
-        sol_baslik = tk.Frame(ust_cerceve, bg="#1b365d")
-        sol_baslik.pack(side=tk.LEFT)
+    def _ust_bar_olustur(self):
+        ust_bar = tk.Frame(self.pencere, bg="#0b1324", height=46, padx=16)
+        ust_bar.pack(side=tk.TOP, fill=tk.X)
+        ust_bar.pack_propagate(False)
 
-        ttk.Label(
-            sol_baslik,
-            text="Akıllı Hastane ve Otonom Acil Müdahale Sistemi",
-            style="Baslik.TLabel",
-        ).pack(anchor="w")
+        sol = tk.Frame(ust_bar, bg="#0b1324")
+        sol.pack(side=tk.LEFT, fill=tk.Y)
 
-        ttk.Label(
-            sol_baslik,
-            text="Bulanık Triyaj | Kural Tabanlı Ön Tanı | Minimax & Alfa-Beta Kaynak Tahsisi | Durum Uzayı Rota Arama",
-            style="AltBaslik.TLabel",
-        ).pack(anchor="w")
+        tk.Label(
+            sol,
+            text="AKILLI HASTANE OTONOM ACİL TRİYAJ VE SEVK KONSOLU",
+            bg="#0b1324",
+            fg="#f8fafc",
+            font=("Segoe UI", 11, "bold"),
+        ).pack(side=tk.LEFT, pady=10)
 
-        sag_bilgi = tk.Frame(ust_cerceve, bg="#1b365d")
-        sag_bilgi.pack(side=tk.RIGHT)
+        tk.Label(
+            sol,
+            text="  |  Mamdani Bulanık Triyaj  •  Modus Ponens Uzman Sistem  •  Alfa-Beta Kaynak Atama  •  Durum Uzayı Navigasyonu",
+            bg="#0b1324",
+            fg="#94a3b8",
+            font=("Segoe UI", 8),
+        ).pack(side=tk.LEFT, pady=10)
 
         self.calisma_modu_etiketi = tk.Label(
-            sag_bilgi,
-            text="Sistem Durumu: Hazır",
-            bg="#2b4c7e",
-            fg="#ffffff",
-            font=("Segoe UI", 9, "bold"),
+            ust_bar,
+            text="Çalışma Modu: Hazırlanıyor",
+            bg="#1e293b",
+            fg="#38bdf8",
+            font=("Segoe UI", 8, "bold"),
             padx=10,
-            pady=5,
+            pady=4,
         )
-        self.calisma_modu_etiketi.pack(side=tk.RIGHT)
+        self.calisma_modu_etiketi.pack(side=tk.RIGHT, pady=8)
 
-    def _ana_govde_olustur(self):
-        govde = ttk.Frame(self.pencere, padding=10)
+    def _ana_duzeni_olustur(self):
+        govde = tk.Frame(self.pencere, bg=self.RENK_ARKAPLAN)
         govde.pack(side=tk.TOP, fill=tk.BOTH, expand=True)
 
-        # sol taraf: hasta ve hastane parametre girişleri
-        self.sol_panel = ttk.Frame(govde, width=360)
-        self.sol_panel.pack(side=tk.LEFT, fill=tk.Y, padx=(0, 10))
+        # sol koyu komuta paneli
+        self.sol_panel = tk.Frame(govde, bg=self.RENK_SOL_PANEL, width=365, padx=12, pady=10)
+        self.sol_panel.pack(side=tk.LEFT, fill=tk.Y)
         self.sol_panel.pack_propagate(False)
 
-        # sağ taraf: modül sonuçları, karşılaştırma tablosu ve hastane grafı
-        self.sag_panel = ttk.Frame(govde)
+        # sağ çalışma alanı
+        self.sag_panel = tk.Frame(govde, bg=self.RENK_ARKAPLAN, padx=12, pady=10)
         self.sag_panel.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
-        self._sol_form_olustur()
-        self._sag_panelleri_olustur()
+        self._sol_komuta_panelini_olustur()
+        self._sag_calisma_alanini_olustur()
 
-    def _sol_form_olustur(self):
-        # 1. hazır senaryo seçimi
-        senaryo_kutu = ttk.LabelFrame(self.sol_panel, text="1. Hazır Senaryo / Hızlı Test")
-        senaryo_kutu.pack(fill=tk.X, pady=(0, 8))
+    def _koyu_bolum_olustur(self, ebeveyn, baslik):
+        dis = tk.Frame(
+            ebeveyn,
+            bg=self.RENK_SOL_KUTU,
+            highlightthickness=1,
+            highlightbackground=self.RENK_SOL_KENAR,
+            padx=10,
+            pady=7,
+        )
+        dis.pack(fill=tk.X, pady=(0, 8))
 
-        vaka_isimleri = [f"{v.hasta_id} - {v.ad_soyad}" for v in self.test_vakalari]
-        self.vaka_secici = ttk.Combobox(senaryo_kutu, values=vaka_isimleri, state="readonly")
-        self.vaka_secici.pack(fill=tk.X, pady=(0, 6))
-        self.vaka_secici.bind("<<ComboboxSelected>>", lambda _e: self.secili_vakayi_yukle())
+        tk.Label(
+            dis,
+            text=baslik,
+            bg=self.RENK_SOL_KUTU,
+            fg="#38bdf8",
+            font=("Segoe UI", 8, "bold"),
+        ).pack(anchor="w", pady=(0, 5))
+        return dis
 
-        senaryo_butonlar = tk.Frame(senaryo_kutu, bg="#ffffff")
-        senaryo_butonlar.pack(fill=tk.X)
+    def _koyu_girdi_kutusu(self, ebeveyn, satir, sutun, etiket, anahtar, varsayilan):
+        hucre = tk.Frame(ebeveyn, bg=self.RENK_SOL_KUTU)
+        hucre.grid(row=satir, column=sutun, sticky="ew", padx=(0 if sutun == 0 else 5, 0), pady=2)
 
-        ttk.Button(
-            senaryo_butonlar,
-            text="Seçili Vakayı Yükle",
-            command=self.secili_vakayi_yukle,
-        ).pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 4))
+        tk.Label(
+            hucre,
+            text=etiket,
+            bg=self.RENK_SOL_KUTU,
+            fg="#cbd5e1",
+            font=("Segoe UI", 8),
+        ).pack(anchor="w")
 
-        ttk.Button(
-            senaryo_butonlar,
-            text="Rastgele Acil Vaka",
-            command=self.rastgele_vaka_doldur,
-        ).pack(side=tk.LEFT, fill=tk.X, expand=True)
+        degisken = tk.StringVar(value=str(varsayilan))
+        self.girdi_degiskenleri[anahtar] = degisken
 
-        # 2. hasta bilgileri ve vital bulgular formu
-        hasta_kutu = ttk.LabelFrame(self.sol_panel, text="2. Hasta Bilgileri ve Klinik Bulgular")
-        hasta_kutu.pack(fill=tk.X, pady=(0, 8))
+        girdi = tk.Entry(
+            hucre,
+            textvariable=degisken,
+            bg="#0f172a",
+            fg="#f8fafc",
+            insertbackground="#38bdf8",
+            relief=tk.FLAT,
+            highlightthickness=1,
+            highlightbackground="#475569",
+            highlightcolor="#38bdf8",
+            font=("Segoe UI", 9),
+        )
+        girdi.pack(fill=tk.X, ipady=2)
+
+    def _duz_buton_olustur(self, ebeveyn, metin, arka_renk, aktif_renk, komut, kalin=False, ic_bosluk=6):
+        yazi_tipi = ("Segoe UI", 9, "bold") if kalin else ("Segoe UI", 8, "bold")
+        buton = tk.Button(
+            ebeveyn,
+            text=metin,
+            command=komut,
+            bg=arka_renk,
+            fg="#ffffff",
+            activebackground=aktif_renk,
+            activeforeground="#ffffff",
+            relief=tk.FLAT,
+            bd=0,
+            cursor="hand2",
+            font=yazi_tipi,
+            pady=ic_bosluk,
+        )
+        buton.bind("<Enter>", lambda _e: buton.config(bg=aktif_renk))
+        buton.bind("<Leave>", lambda _e: buton.config(bg=arka_renk))
+        return buton
+
+    def _sol_komuta_panelini_olustur(self):
+        # 1. klinik senaryo seçici
+        senaryo_kutu = self._koyu_bolum_olustur(self.sol_panel, "KLİNİK VAKA PROFİLİ SEÇİMİ")
+
+        vaka_etiketleri = [self._vaka_ozet_etiketi(v) for v in self.test_vakalari]
+        self.vaka_secici = ttk.Combobox(
+            senaryo_kutu,
+            values=vaka_etiketleri,
+            state="readonly",
+            style="Koyu.TCombobox",
+            font=("Segoe UI", 9),
+        )
+        self.vaka_secici.pack(fill=tk.X)
+        self.vaka_secici.bind("<<ComboboxSelected>>", lambda _e: self._senaryo_secildi())
+
+        # 2. hasta vital ve biyokimya parametreleri (2 sütunlu kompakt düzen)
+        hasta_kutu = self._koyu_bolum_olustur(self.sol_panel, "HASTA VİTAL BULGULARI VE BİYOKİMYA")
+
+        izgara = tk.Frame(hasta_kutu, bg=self.RENK_SOL_KUTU)
+        izgara.pack(fill=tk.X)
+        izgara.columnconfigure(0, weight=1)
+        izgara.columnconfigure(1, weight=1)
 
         self.girdi_degiskenleri = {}
-        alanlar = [
-            ("hasta_id", "Hasta Kodu:", "H-001"),
-            ("ad_soyad", "Ad Soyad:", "Ali Veli"),
-            ("yas", "Yaş:", "64"),
-            ("ates", "Vücut Sıcaklığı (°C):", "39.1"),
-            ("nabiz", "Nabız (atım/dk):", "132"),
-            ("buyuk_tansiyon", "Büyük Tansiyon (mmHg):", "165"),
-            ("kucuk_tansiyon", "Küçük Tansiyon (mmHg):", "100"),
-            ("agri_seviyesi", "Ağrı Seviyesi (0-10):", "9"),
-            ("troponin", "Troponin (ng/mL):", "0.8"),
-            ("wbc", "WBC / Lökosit:", "11400"),
-            ("ckmb", "CK-MB:", "12"),
-        ]
+        self._koyu_girdi_kutusu(izgara, 0, 0, "Dosya / Hasta Kodu", "hasta_id", "H-001")
+        self._koyu_girdi_kutusu(izgara, 0, 1, "Hasta Adı Soyadı", "ad_soyad", "Kemalettin Soylu")
+        self._koyu_girdi_kutusu(izgara, 1, 0, "Yaş", "yas", "64")
+        self._koyu_girdi_kutusu(izgara, 1, 1, "VAS Ağrı Skoru (0-10)", "agri_seviyesi", "9")
+        self._koyu_girdi_kutusu(izgara, 2, 0, "Vücut Sıcaklığı (°C)", "ates", "39.1")
+        self._koyu_girdi_kutusu(izgara, 2, 1, "Kalp Hızı / Nabız (/dk)", "nabiz", "132")
+        self._koyu_girdi_kutusu(izgara, 3, 0, "Sistolik KB (mmHg)", "buyuk_tansiyon", "165")
+        self._koyu_girdi_kutusu(izgara, 3, 1, "Diyastolik KB (mmHg)", "kucuk_tansiyon", "100")
+        self._koyu_girdi_kutusu(izgara, 4, 0, "Troponin-I (ng/mL)", "troponin", "0.84")
+        self._koyu_girdi_kutusu(izgara, 4, 1, "Lökosit / WBC (/uL)", "wbc", "11400")
+        self._koyu_girdi_kutusu(izgara, 5, 0, "CK-MB Enzimi (U/L)", "ckmb", "24")
 
-        form_izgara = tk.Frame(hasta_kutu, bg="#ffffff")
-        form_izgara.pack(fill=tk.X)
-        form_izgara.columnconfigure(1, weight=1)
+        # göğüs ağrısı kutusu (5. satır sağ sütun)
+        angina_hucre = tk.Frame(izgara, bg=self.RENK_SOL_KUTU)
+        angina_hucre.grid(row=5, column=1, sticky="ew", padx=(5, 0), pady=2)
+        tk.Label(
+            angina_hucre,
+            text="Akut Göğüs Ağrısı",
+            bg=self.RENK_SOL_KUTU,
+            fg="#cbd5e1",
+            font=("Segoe UI", 8),
+        ).pack(anchor="w")
 
-        for satir_no, (anahtar, etiket, varsayilan) in enumerate(alanlar):
-            ttk.Label(form_izgara, text=etiket).grid(row=satir_no, column=0, sticky="w", pady=2, padx=(0, 6))
-            degisken = tk.StringVar(value=varsayilan)
-            self.girdi_degiskenleri[anahtar] = degisken
-            ttk.Entry(form_izgara, textvariable=degisken, width=18).grid(row=satir_no, column=1, sticky="ew", pady=2)
-
-        # göğüs ağrısı onay kutusu
         self.gogus_agrisi_var = tk.BooleanVar(value=True)
-        ttk.Label(form_izgara, text="Göğüs Ağrısı Var mı?:").grid(
-            row=len(alanlar), column=0, sticky="w", pady=3, padx=(0, 6)
-        )
         tk.Checkbutton(
-            form_izgara,
-            text="Evet (Kardiyak Bulgular)",
+            angina_hucre,
+            text="Angina Mevcut",
             variable=self.gogus_agrisi_var,
-            bg="#ffffff",
-            activebackground="#ffffff",
-            font=("Segoe UI", 9),
-        ).grid(row=len(alanlar), column=1, sticky="w", pady=2)
+            bg="#0f172a",
+            fg="#f8fafc",
+            selectcolor="#1e293b",
+            activebackground="#0f172a",
+            activeforeground="#f8fafc",
+            relief=tk.FLAT,
+            font=("Segoe UI", 8),
+        ).pack(fill=tk.X, ipady=1)
 
-        # başlangıç konumu seçimi
-        ttk.Label(form_izgara, text="Başlangıç Konumu:").grid(
-            row=len(alanlar) + 1, column=0, sticky="w", pady=3, padx=(0, 6)
-        )
+        # başlangıç düğümü seçimi
+        konum_satir = tk.Frame(hasta_kutu, bg=self.RENK_SOL_KUTU)
+        konum_satir.pack(fill=tk.X, pady=(4, 0))
+        tk.Label(
+            konum_satir,
+            text="Başvuru / Başlangıç Birimi:",
+            bg=self.RENK_SOL_KUTU,
+            fg="#cbd5e1",
+            font=("Segoe UI", 8),
+        ).pack(side=tk.LEFT)
+
         self.konum_var = tk.StringVar(value="ACIL_GIRIS")
         self.konum_secici = ttk.Combobox(
-            form_izgara,
+            konum_satir,
             textvariable=self.konum_var,
             values=self._mevcut_konum_listesi(),
+            style="Koyu.TCombobox",
+            width=19,
+            font=("Segoe UI", 8),
         )
-        self.konum_secici.grid(row=len(alanlar) + 1, column=1, sticky="ew", pady=2)
+        self.konum_secici.pack(side=tk.RIGHT)
 
-        # 3. hastane kaynak durumu (modül 3 girdisi)
-        kaynak_kutu = ttk.LabelFrame(self.sol_panel, text="3. Hastane Kaynak Kısıtları (Minimax)")
-        kaynak_kutu.pack(fill=tk.X, pady=(0, 8))
+        # 3. anlık hastane kaynak kapasitesi (2x2 kompakt ızgara)
+        kaynak_kutu = self._koyu_bolum_olustur(self.sol_panel, "ANLIK HASTANE KAYNAK KAPASİTESİ")
 
-        kaynak_izgara = tk.Frame(kaynak_kutu, bg="#ffffff")
-        kaynak_izgara.pack(fill=tk.X)
-        kaynak_izgara.columnconfigure(1, weight=1)
+        k_izgara = tk.Frame(kaynak_kutu, bg=self.RENK_SOL_KUTU)
+        k_izgara.pack(fill=tk.X)
+        k_izgara.columnconfigure(0, weight=1)
+        k_izgara.columnconfigure(1, weight=1)
 
         self.kaynak_degiskenleri = {}
         kaynak_alanlari = [
-            ("bos_ybu_yatagi", "Boş YBÜ Yatağı:", self.hastane_durumu.bos_ybu_yatagi),
-            ("bos_ameliyathane", "Boş Ameliyathane:", self.hastane_durumu.bos_ameliyathane),
-            ("musait_cerrahi_ekip", "Müsait Cerrahi Ekip:", self.hastane_durumu.musait_cerrahi_ekip),
-            ("planli_ameliyat_sayisi", "Planlı Ameliyat Sayısı:", self.hastane_durumu.planli_ameliyat_sayisi),
+            (0, 0, "Boş Yoğun Bakım Yatağı", "bos_ybu_yatagi", self.hastane_durumu.bos_ybu_yatagi),
+            (0, 1, "Boş Acil Ameliyathane", "bos_ameliyathane", self.hastane_durumu.bos_ameliyathane),
+            (1, 0, "Nöbetçi Cerrahi Ekip", "musait_cerrahi_ekip", self.hastane_durumu.musait_cerrahi_ekip),
+            (1, 1, "Bekleyen Elektif Ameliyat", "planli_ameliyat_sayisi", self.hastane_durumu.planli_ameliyat_sayisi),
         ]
 
-        for sira, (anahtar, etiket, deger) in enumerate(kaynak_alanlari):
-            ttk.Label(kaynak_izgara, text=etiket).grid(row=sira, column=0, sticky="w", pady=2, padx=(0, 6))
+        for satir, sutun, etiket, anahtar, deger in kaynak_alanlari:
+            hucre = tk.Frame(k_izgara, bg=self.RENK_SOL_KUTU)
+            hucre.grid(row=satir, column=sutun, sticky="ew", padx=(0 if sutun == 0 else 5, 0), pady=2)
+            tk.Label(hucre, text=etiket, bg=self.RENK_SOL_KUTU, fg="#cbd5e1", font=("Segoe UI", 8)).pack(anchor="w")
+
             degisken = tk.StringVar(value=str(deger))
             self.kaynak_degiskenleri[anahtar] = degisken
-            tk.Spinbox(kaynak_izgara, from_=0, to=20, textvariable=degisken, width=10).grid(
-                row=sira, column=1, sticky="ew", pady=2
-            )
+            tk.Spinbox(
+                hucre,
+                from_=0,
+                to=20,
+                textvariable=degisken,
+                bg="#0f172a",
+                fg="#f8fafc",
+                buttonbackground="#334155",
+                relief=tk.FLAT,
+                highlightthickness=1,
+                highlightbackground="#475569",
+                font=("Segoe UI", 9),
+            ).pack(fill=tk.X)
 
-        # 4. işlem butonları
-        islem_kutu = tk.Frame(self.sol_panel, bg="#f2f4f8")
-        islem_kutu.pack(fill=tk.X, pady=(2, 0))
+        # 4. aksiyon butonları (her çözünürlükte tam görünür)
+        buton_alani = tk.Frame(self.sol_panel, bg=self.RENK_SOL_PANEL)
+        buton_alani.pack(fill=tk.X, pady=(2, 0))
 
-        ttk.Button(
-            islem_kutu,
-            text="Vakayı Analiz Et ve Rota Hesapla",
-            style="AnaButon.TButton",
-            command=self.analizi_calistir,
-        ).pack(fill=tk.X, pady=(0, 5))
+        self._duz_buton_olustur(
+            buton_alani,
+            "KLİNİK ANALİZ VE OPTİMAL ROTA HESAPLA",
+            self.RENK_MAVI,
+            self.RENK_MAVI_KOYU,
+            self.analizi_calistir,
+            kalin=True,
+            ic_bosluk=7,
+        ).pack(fill=tk.X, pady=(0, 6))
 
-        alt_butonlar = tk.Frame(islem_kutu, bg="#f2f4f8")
-        alt_butonlar.pack(fill=tk.X)
+        alt_satir = tk.Frame(buton_alani, bg=self.RENK_SOL_PANEL)
+        alt_satir.pack(fill=tk.X)
 
-        ttk.Button(
-            alt_butonlar,
-            text="Formu Temizle",
-            command=self.formu_temizle,
-        ).pack(side=tk.LEFT, fill=tk.X, expand=True)
+        self._duz_buton_olustur(
+            alt_satir,
+            "Rastgele Acil Vaka",
+            "#334155",
+            "#475569",
+            self.rastgele_vaka_doldur,
+            ic_bosluk=5,
+        ).pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 4))
 
-    def _sag_panelleri_olustur(self):
-        # üst satır: modül 5 (fuzzy), modül 3 (minimax/alfabeta), modül 4 (kural tabanlı)
-        ust_kartlar = ttk.Frame(self.sag_panel)
-        ust_kartlar.pack(side=tk.TOP, fill=tk.X, pady=(0, 8))
-        ust_kartlar.columnconfigure(0, weight=1)
-        ust_kartlar.columnconfigure(1, weight=1)
-        ust_kartlar.columnconfigure(2, weight=2)
+        self._duz_buton_olustur(
+            alt_satir,
+            "Tüm Senaryoları Kıyasla",
+            self.RENK_TEAL,
+            "#0f766e",
+            self.toplu_karsilastirma_ac,
+            ic_bosluk=5,
+        ).pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 4))
 
-        # kart 1: modül 5 - bulanık triyaj
-        bulanik_kutu = ttk.LabelFrame(ust_kartlar, text="Modül 5: Bulanık Mantık (Fuzzy Triyaj)")
-        bulanik_kutu.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
+        self._duz_buton_olustur(
+            alt_satir,
+            "Temizle",
+            "#475569",
+            "#64748b",
+            self.formu_temizle,
+            ic_bosluk=5,
+        ).pack(side=tk.LEFT)
+
+    def _modern_kart_olustur(self, ebeveyn, ust_baslik, teknik_alt_baslik, serit_rengi):
+        dis = tk.Frame(
+            ebeveyn,
+            bg=self.RENK_KART,
+            highlightthickness=1,
+            highlightbackground=self.RENK_KART_KENAR,
+        )
+        tk.Frame(dis, bg=serit_rengi, height=4).pack(side=tk.TOP, fill=tk.X)
+
+        ic = tk.Frame(dis, bg=self.RENK_KART, padx=12, pady=8)
+        ic.pack(side=tk.TOP, fill=tk.BOTH, expand=True)
+
+        baslik_satiri = tk.Frame(ic, bg=self.RENK_KART)
+        baslik_satiri.pack(fill=tk.X, pady=(0, 4))
+
+        tk.Label(
+            baslik_satiri,
+            text=ust_baslik,
+            bg=self.RENK_KART,
+            fg=self.RENK_METIN_KOYU,
+            font=("Segoe UI", 9, "bold"),
+        ).pack(side=tk.LEFT)
+
+        tk.Label(
+            baslik_satiri,
+            text=teknik_alt_baslik,
+            bg=self.RENK_KART,
+            fg="#64748b",
+            font=("Segoe UI", 8),
+        ).pack(side=tk.RIGHT)
+
+        tk.Frame(ic, bg="#f1f5f9", height=1).pack(fill=tk.X, pady=(0, 6))
+        return dis, ic
+
+    def _sag_calisma_alanini_olustur(self):
+        # 1. üst satır: 3 modern karar destek kartı
+        ust_satir = tk.Frame(self.sag_panel, bg=self.RENK_ARKAPLAN)
+        ust_satir.pack(side=tk.TOP, fill=tk.X, pady=(0, 8))
+        ust_satir.columnconfigure(0, weight=10)
+        ust_satir.columnconfigure(1, weight=10)
+        ust_satir.columnconfigure(2, weight=14)
+
+        # kart 1: bulanık mantık klinik aciliyet
+        kart1_dis, kart1 = self._modern_kart_olustur(
+            ust_satir,
+            "KLİNİK TRİYAJ SKORU",
+            "Mamdani Bulanık Çıkarım",
+            "#ef4444",
+        )
+        kart1_dis.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
+
+        skor_satir = tk.Frame(kart1, bg=self.RENK_KART)
+        skor_satir.pack(fill=tk.X)
 
         self.aciliyet_puan_etiketi = tk.Label(
-            bulanik_kutu,
-            text="Aciliyet Puanı: - / 100",
-            bg="#ffffff",
-            fg="#1b365d",
-            font=("Segoe UI", 12, "bold"),
+            skor_satir,
+            text="0.0 / 100",
+            bg=self.RENK_KART,
+            fg=self.RENK_METIN_KOYU,
+            font=("Segoe UI", 15, "bold"),
         )
-        self.aciliyet_puan_etiketi.pack(anchor="w")
+        self.aciliyet_puan_etiketi.pack(side=tk.LEFT)
 
         self.risk_etiketi = tk.Label(
-            bulanik_kutu,
-            text="Risk Seviyesi: Bekleniyor",
-            bg="#e5e7eb",
-            fg="#1f2937",
-            font=("Segoe UI", 9, "bold"),
+            skor_satir,
+            text="BEKLENİYOR",
+            bg="#e2e8f0",
+            fg="#334155",
+            font=("Segoe UI", 8, "bold"),
             padx=8,
             pady=3,
         )
-        self.risk_etiketi.pack(anchor="w", pady=(4, 6))
+        self.risk_etiketi.pack(side=tk.RIGHT, pady=3)
 
-        self.aciliyet_cubugu = ttk.Progressbar(bulanik_kutu, orient=tk.HORIZONTAL, length=180, mode="determinate", maximum=100)
-        self.aciliyet_cubugu.pack(fill=tk.X, pady=(0, 6))
+        # özel düz ilerleme göstergesi
+        self.puan_bar_tuvali = tk.Canvas(kart1, height=10, bg="#e2e8f0", highlightthickness=0)
+        self.puan_bar_tuvali.pack(fill=tk.X, pady=(6, 8))
 
-        ttk.Label(bulanik_kutu, text="Üyelik Dereceleri:", style="Kalin.TLabel").pack(anchor="w")
-        self.uyelik_metni = tk.Text(
-            bulanik_kutu,
-            height=4,
-            width=26,
-            font=("Consolas", 8),
+        tk.Label(
+            kart1,
+            text="Bulanık Üyelik Dereceleri μ(x):",
+            bg=self.RENK_KART,
+            fg=self.RENK_METIN_GRI,
+            font=("Segoe UI", 8, "bold"),
+        ).pack(anchor="w")
+
+        self.uyelik_tuvali = tk.Canvas(kart1, height=64, bg="#f8fafc", highlightthickness=1, highlightbackground="#e2e8f0")
+        self.uyelik_tuvali.pack(fill=tk.X, pady=(3, 0))
+
+        # kart 2: rekabetçi kaynak tahsisi (minimax ve alfa-beta)
+        kart2_dis, kart2 = self._modern_kart_olustur(
+            ust_satir,
+            "KRİTİK KAYNAK TAHSİSİ",
+            "Minimax & Alfa-Beta Budama",
+            self.RENK_MOR,
+        )
+        kart2_dis.grid(row=0, column=1, sticky="nsew", padx=(0, 8))
+
+        self.tahsis_rozet = tk.Label(
+            kart2,
+            text="TAHSİS BEKLENİYOR",
+            bg="#dcfce7",
+            fg="#166534",
+            font=("Segoe UI", 8, "bold"),
+            padx=8,
+            pady=3,
+        )
+        self.tahsis_rozet.pack(anchor="w")
+
+        self.atanan_birim_etiketi = tk.Label(
+            kart2,
+            text="Atanan Ünite: -",
+            bg=self.RENK_KART,
+            fg=self.RENK_METIN_KOYU,
+            font=("Segoe UI", 9, "bold"),
+        )
+        self.atanan_birim_etiketi.pack(anchor="w", pady=(5, 2))
+
+        self.fayda_etiketi = tk.Label(
+            kart2,
+            text="Statik Değerlendirme U(s): -",
+            bg=self.RENK_KART,
+            fg=self.RENK_METIN_GRI,
+            font=("Segoe UI", 8),
+        )
+        self.fayda_etiketi.pack(anchor="w")
+
+        sayac_cerceve = tk.Frame(kart2, bg="#f8fafc", highlightthickness=1, highlightbackground="#e2e8f0", padx=8, pady=5)
+        sayac_cerceve.pack(fill=tk.X, pady=(6, 6))
+        sayac_cerceve.columnconfigure(0, weight=1)
+        sayac_cerceve.columnconfigure(1, weight=1)
+
+        self.minimax_etiketi = tk.Label(
+            sayac_cerceve,
+            text="Minimax: - düğüm",
             bg="#f8fafc",
-            relief=tk.FLAT,
-            wrap=tk.WORD,
-            state=tk.DISABLED,
+            fg="#334155",
+            font=("Segoe UI", 8, "bold"),
         )
-        self.uyelik_metni.pack(fill=tk.BOTH, expand=True, pady=(2, 0))
+        self.minimax_etiketi.grid(row=0, column=0, sticky="w")
 
-        # kart 2: modül 3 - minimax ve alfa-beta kaynak tahsisi
-        kaynak_sonuc_kutu = ttk.LabelFrame(ust_kartlar, text="Modül 3: Rekabetçi Kaynak Kararı")
-        kaynak_sonuc_kutu.grid(row=0, column=1, sticky="nsew", padx=(0, 6))
-
-        self.tahsis_durum_etiketi = tk.Label(
-            kaynak_sonuc_kutu,
-            text="Tahsis Durumu: -",
-            bg="#ffffff",
-            fg="#1b365d",
-            font=("Segoe UI", 10, "bold"),
+        self.alfabeta_etiketi = tk.Label(
+            sayac_cerceve,
+            text="Alfa-Beta: - düğüm",
+            bg="#f8fafc",
+            fg=self.RENK_MOR,
+            font=("Segoe UI", 8, "bold"),
         )
-        self.tahsis_durum_etiketi.pack(anchor="w", pady=(0, 4))
-
-        self.atanan_birim_etiketi = ttk.Label(kaynak_sonuc_kutu, text="Atanan Hedef Birim: -")
-        self.atanan_birim_etiketi.pack(anchor="w", pady=1)
-
-        self.fayda_etiketi = ttk.Label(kaynak_sonuc_kutu, text="Statik Değerlendirme Skoru: -")
-        self.fayda_etiketi.pack(anchor="w", pady=1)
-
-        self.minimax_dugum_etiketi = ttk.Label(kaynak_sonuc_kutu, text="Minimax İncelenen Düğüm: -")
-        self.minimax_dugum_etiketi.pack(anchor="w", pady=1)
-
-        self.alfabeta_dugum_etiketi = ttk.Label(kaynak_sonuc_kutu, text="Alfa-Beta İncelenen Düğüm: -")
-        self.alfabeta_dugum_etiketi.pack(anchor="w", pady=1)
+        self.alfabeta_etiketi.grid(row=0, column=1, sticky="e")
 
         self.budama_etiketi = tk.Label(
-            kaynak_sonuc_kutu,
-            text="Budama Tasarrufu: -",
-            bg="#eef6ff",
-            fg="#1d4ed8",
-            font=("Segoe UI", 9, "bold"),
-            padx=6,
+            kart2,
+            text="Budanan Düğüm: -  |  Arama Tasarrufu: %0.0",
+            bg="#eef2ff",
+            fg="#3730a3",
+            font=("Segoe UI", 8, "bold"),
+            padx=8,
             pady=4,
         )
-        self.budama_etiketi.pack(anchor="w", pady=(6, 0), fill=tk.X)
+        self.budama_etiketi.pack(fill=tk.X)
 
-        # kart 3: modül 4 - kural tabanlı karar destek ve açıklama mekanizması
-        cikarim_kutu = ttk.LabelFrame(ust_kartlar, text="Modül 4: Kural Tabanlı Ön Tanı ve Açıklama İzleri")
-        cikarim_kutu.grid(row=0, column=2, sticky="nsew")
+        # kart 3: uzman sistem ön tanı ve açıklama izi
+        kart3_dis, kart3 = self._modern_kart_olustur(
+            ust_satir,
+            "UZMAN SİSTEM ÖN TANI VE AÇIKLAMA İZİ",
+            "Modus Ponens Zincirleme",
+            self.RENK_TEAL,
+        )
+        kart3_dis.grid(row=0, column=2, sticky="nsew")
 
-        self.on_tani_etiketi = ttk.Label(cikarim_kutu, text="Ön Tanılar: -", style="Kalin.TLabel", wraplength=420)
+        self.on_tani_etiketi = tk.Label(
+            kart3,
+            text="Klinik Ön Tanı: -",
+            bg=self.RENK_KART,
+            fg="#0f766e",
+            font=("Segoe UI", 9, "bold"),
+            wraplength=420,
+            justify=tk.LEFT,
+        )
         self.on_tani_etiketi.pack(anchor="w")
 
-        self.onerilen_birim_etiketi = ttk.Label(cikarim_kutu, text="Önerilen Klinik Birim: -")
-        self.onerilen_birim_etiketi.pack(anchor="w", pady=(2, 4))
+        self.onerilen_birim_etiketi = tk.Label(
+            kart3,
+            text="Hedef Uzmanlık Birimi: -",
+            bg=self.RENK_KART,
+            fg=self.RENK_METIN_GRI,
+            font=("Segoe UI", 8),
+        )
+        self.onerilen_birim_etiketi.pack(anchor="w", pady=(1, 4))
 
-        ttk.Label(cikarim_kutu, text="Açıklama Mekanizması (Tetiklenen Kurallar):").pack(anchor="w")
-
-        aciklama_cerceve = tk.Frame(cikarim_kutu, bg="#ffffff")
-        aciklama_cerceve.pack(fill=tk.BOTH, expand=True, pady=(2, 0))
+        aciklama_dis = tk.Frame(kart3, bg="#f8fafc", highlightthickness=1, highlightbackground="#e2e8f0")
+        aciklama_dis.pack(fill=tk.BOTH, expand=True)
 
         self.aciklama_kutusu = tk.Text(
-            aciklama_cerceve,
-            height=5,
-            font=("Segoe UI", 9),
+            aciklama_dis,
+            height=4,
             bg="#f8fafc",
+            fg="#1e293b",
+            font=("Segoe UI", 8),
             relief=tk.FLAT,
+            padx=6,
+            pady=4,
             wrap=tk.WORD,
             state=tk.DISABLED,
         )
-        aciklama_kaydirma = ttk.Scrollbar(aciklama_cerceve, orient=tk.VERTICAL, command=self.aciklama_kutusu.yview)
-        self.aciklama_kutusu.configure(yscrollcommand=aciklama_kaydirma.set)
+        kaydirma = ttk.Scrollbar(aciklama_dis, orient=tk.VERTICAL, command=self.aciklama_kutusu.yview)
+        self.aciklama_kutusu.configure(yscrollcommand=kaydirma.set)
         self.aciklama_kutusu.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        aciklama_kaydirma.pack(side=tk.RIGHT, fill=tk.Y)
+        kaydirma.pack(side=tk.RIGHT, fill=tk.Y)
 
-        # orta bölüm: modül 2 - 5 arama algoritmasının karşılaştırma tablosu
-        tablo_kutu = ttk.LabelFrame(
+        # 2. orta satır: 5 arama algoritması karşılaştırma tablosu
+        tablo_dis, tablo_ic = self._modern_kart_olustur(
             self.sag_panel,
-            text="Modül 2: Durum Uzayı Arama Algoritmaları Karşılaştırma Tablosu (Rota çizimi için satır seçin)",
+            "DURUM UZAYI ARAMA ALGORİTMALARI PERFORMANS KIYASLAMASI",
+            "Tablodan seçilen algoritmanın rotası aşağıdaki yerleşke planında çizilir",
+            self.RENK_MAVI,
         )
-        tablo_kutu.pack(side=tk.TOP, fill=tk.X, pady=(0, 8))
+        tablo_dis.pack(side=tk.TOP, fill=tk.X, pady=(0, 8))
 
         sutunlar = ("algoritma", "maliyet", "genisletilen", "sure", "adim", "rota")
-        self.arama_tablosu = ttk.Treeview(tablo_kutu, columns=sutunlar, show="headings", height=5)
+        self.arama_tablosu = ttk.Treeview(
+            tablo_ic,
+            columns=sutunlar,
+            show="headings",
+            height=5,
+            style="Modern.Treeview",
+        )
+        self.arama_tablosu.tag_configure("cift", background="#f8fafc")
+        self.arama_tablosu.tag_configure("tek", background="#ffffff")
 
-        self.arama_tablosu.heading("algoritma", text="Algoritma")
-        self.arama_tablosu.heading("maliyet", text="Toplam Maliyet g(n)")
-        self.arama_tablosu.heading("genisletilen", text="Genişletilen Düğüm")
-        self.arama_tablosu.heading("sure", text="Süre (ms)")
-        self.arama_tablosu.heading("adim", text="Düğüm Sayısı")
-        self.arama_tablosu.heading("rota", text="Bulunan En Uygun Rota")
-
-        self.arama_tablosu.column("algoritma", width=130, anchor="w")
-        self.arama_tablosu.column("maliyet", width=130, anchor="center")
-        self.arama_tablosu.column("genisletilen", width=130, anchor="center")
-        self.arama_tablosu.column("sure", width=100, anchor="center")
-        self.arama_tablosu.column("adim", width=100, anchor="center")
-        self.arama_tablosu.column("rota", width=360, anchor="w")
+        basliklar = [
+            ("algoritma", "Arama Yöntemi", 145, "w"),
+            ("maliyet", "Yol Maliyeti g(n)", 115, "center"),
+            ("genisletilen", "Genişletilen Düğüm", 125, "center"),
+            ("sure", "Çalışma Süresi (ms)", 125, "center"),
+            ("adim", "Uğranan Birim", 100, "center"),
+            ("rota", "Hesaplanan Sevk Rotası (Başlangıç -> Hedef)", 360, "w"),
+        ]
+        for kod, metin, genislik, hiza in basliklar:
+            self.arama_tablosu.heading(kod, text=metin)
+            self.arama_tablosu.column(kod, width=genislik, anchor=hiza)
 
         self.arama_tablosu.pack(fill=tk.X)
         self.arama_tablosu.bind("<<TreeviewSelect>>", self._tablodan_rota_secildi)
 
-        # alt bölüm: harita alanı yer tutucusu (bir sonraki adımda canvas çizimi eklenecek)
-        self.harita_kutu = ttk.LabelFrame(self.sag_panel, text="Hastane Yerleşke Grafı G=(V,E) ve Aktif Navigasyon Rotası")
-        self.harita_kutu.pack(side=tk.TOP, fill=tk.BOTH, expand=True)
+        # 3. alt satır: interaktif hastane yerleşke grafı G=(V,E) ve aktif rota haritası
+        harita_dis, harita_ic = self._modern_kart_olustur(
+            self.sag_panel,
+            "HASTANE YERLEŞKE GRAFI G = (V, E) VE OTONOM SEVK ROTASI",
+            "Yeşil: Başlangıç  •  Mavi Oklar: Seçili Rota  •  Kırmızı: Atanan Hedef Birim",
+            "#0f172a",
+        )
+        harita_dis.pack(side=tk.TOP, fill=tk.BOTH, expand=True)
 
-        self.harita_etiketi = ttk.Label(self.harita_kutu, text="Rota bilgisi hazır.")
-        self.harita_etiketi.pack(anchor="w")
+        self.harita_bilgi_etiketi = tk.Label(
+            harita_ic,
+            text="Aktif Rota: -",
+            bg=self.RENK_KART,
+            fg=self.RENK_MAVI_KOYU,
+            font=("Segoe UI", 8, "bold"),
+        )
+        self.harita_bilgi_etiketi.pack(anchor="w", pady=(0, 4))
+
+        self.harita_tuvali = tk.Canvas(
+            harita_ic,
+            bg="#f8fafc",
+            highlightthickness=1,
+            highlightbackground="#e2e8f0",
+        )
+        self.harita_tuvali.pack(fill=tk.BOTH, expand=True)
+        self.harita_tuvali.bind("<Configure>", lambda _e: self._yerleske_haritasini_ciz())
+
+    def _vaka_ozet_etiketi(self, vaka):
+        if vaka.gogus_agrisi:
+            klinik_not = "Kardiyak Akut Profil"
+        elif vaka.ates >= 38.0:
+            klinik_not = "Febril Enfeksiyon Profili"
+        else:
+            klinik_not = "Stabil Ayaktan Muayene"
+        return f"{vaka.hasta_id} | {vaka.ad_soyad} ({vaka.yas}Y - {klinik_not})"
+
+    def _senaryo_secildi(self):
+        self.secili_vakayi_yukle()
+        self.analizi_calistir()
 
     def _mevcut_konum_listesi(self):
+        dugumler, _ = self._aktif_graf_verisini_al()
+        return list(dugumler.keys())
+
+    def _aktif_graf_verisini_al(self):
+        """koordinatör grafı hazırsa onu okur, henüz boşsa örnek yerleşke grafını döndürür."""
         if self.koordinator is not None and getattr(self.koordinator, "graf", None) is not None:
             graf = self.koordinator.graf
-            dugumler = getattr(graf, "dugumler", None)
-            if isinstance(dugumler, dict) and dugumler:
-                return list(dugumler.keys())
-            if isinstance(dugumler, list) and dugumler:
-                return [getattr(d, "dugum_id", str(d)) for d in dugumler]
-        return list(VARSAYILAN_KONUMLAR)
+            ham_dugumler = getattr(graf, "dugumler", None)
+            dugum_sozlugu = {}
+
+            if isinstance(ham_dugumler, dict) and ham_dugumler:
+                for anahtar, nesne in ham_dugumler.items():
+                    if hasattr(nesne, "x") and hasattr(nesne, "y"):
+                        dugum_sozlugu[str(anahtar)] = nesne
+            elif isinstance(ham_dugumler, list) and ham_dugumler:
+                for nesne in ham_dugumler:
+                    if hasattr(nesne, "dugum_id") and hasattr(nesne, "x"):
+                        dugum_sozlugu[str(nesne.dugum_id)] = nesne
+
+            if dugum_sozlugu:
+                kenarlar = self._graftan_kenarlari_cikar(graf, dugum_sozlugu)
+                return dugum_sozlugu, kenarlar
+
+        return dict(ORNEK_YERLESKE_DUGUMLERI), list(ORNEK_YERLESKE_KENARLARI)
+
+    def _graftan_kenarlari_cikar(self, graf, dugum_sozlugu):
+        kenarlar = []
+        gorulen = set()
+
+        if hasattr(graf, "komsulari_getir"):
+            for kaynak_id in dugum_sozlugu:
+                try:
+                    komsular = graf.komsulari_getir(kaynak_id)
+                except Exception:
+                    continue
+                if isinstance(komsular, dict):
+                    iterasyon = komsular.items()
+                elif isinstance(komsular, list):
+                    iterasyon = [
+                        (eleman[0], eleman[1]) if isinstance(eleman, (tuple, list)) and len(eleman) >= 2 else (eleman, 1)
+                        for eleman in komsular
+                    ]
+                else:
+                    continue
+
+                for hedef, maliyet in iterasyon:
+                    hedef_id = getattr(hedef, "dugum_id", str(hedef))
+                    anahtar = tuple(sorted((str(kaynak_id), str(hedef_id))))
+                    if hedef_id in dugum_sozlugu and anahtar not in gorulen:
+                        gorulen.add(anahtar)
+                        kenarlar.append((str(kaynak_id), str(hedef_id), maliyet))
+        return kenarlar
 
     def _konum_adini_eslestir(self, girilen_konum):
-        """büyük-küçük harf farkı varsa graftaki gerçek düğüm id'siyle eşleştirir."""
         temiz = girilen_konum.strip()
         mevcutlar = self._mevcut_konum_listesi()
         for dugum_id in mevcutlar:
@@ -422,21 +784,28 @@ class HastaneArayuzu:
                 return dugum_id
         return temiz if temiz else "ACIL_GIRIS"
 
+    def _birim_etiketi_getir(self, dugum_id):
+        dugumler, _ = self._aktif_graf_verisini_al()
+        if dugum_id in dugumler:
+            nesne = dugumler[dugum_id]
+            return f"{nesne.ad} ({dugum_id})"
+        return str(dugum_id)
+
     def _sayisal_veya_metin(self, metin):
         deger = metin.strip()
         if deger == "":
             return None
         try:
-            if "." in deger:
-                return float(deger)
+            if "." in deger or "," in deger:
+                return float(deger.replace(",", "."))
             return int(deger)
         except ValueError:
             return deger
 
     def _formdan_hasta_olustur(self):
         try:
-            hasta_id = self.girdi_degiskenleri["hasta_id"].get().strip() or "H-YENI"
-            ad_soyad = self.girdi_degiskenleri["ad_soyad"].get().strip() or "İsimsiz Hasta"
+            hasta_id = self.girdi_degiskenleri["hasta_id"].get().strip() or "AT-YENI"
+            ad_soyad = self.girdi_degiskenleri["ad_soyad"].get().strip() or "Kayıtsız Acil Hasta"
             yas = int(float(self.girdi_degiskenleri["yas"].get().strip()))
             ates = float(self.girdi_degiskenleri["ates"].get().strip().replace(",", "."))
             nabiz = int(float(self.girdi_degiskenleri["nabiz"].get().strip()))
@@ -445,20 +814,20 @@ class HastaneArayuzu:
             agri_seviyesi = float(self.girdi_degiskenleri["agri_seviyesi"].get().strip().replace(",", "."))
         except ValueError:
             messagebox.showerror(
-                "Hatalı Giriş",
-                "Lütfen yaş, ateş, nabız, tansiyon ve ağrı alanlarına geçerli sayısal değerler girin.",
+                "Parametre Hatası",
+                "Lütfen yaş, vücut sıcaklığı, nabız, kan basıncı ve VAS ağrı alanlarına sayısal değer girin.",
             )
             return None
 
         if not (0 <= agri_seviyesi <= 10):
-            messagebox.showwarning("Uyarı", "Ağrı seviyesi 0 ile 10 arasında olmalıdır.")
+            messagebox.showwarning("Sınır Uyarısı", "VAS ağrı skoru 0 ile 10 arasında olmalıdır.")
             return None
 
         tahliller = {}
         for tahlil_adi in ("troponin", "wbc", "ckmb"):
-            islenecek = self._sayisal_veya_metin(self.girdi_degiskenleri[tahlil_adi].get())
-            if islenecek is not None:
-                tahliller[tahlil_adi] = islenecek
+            deger = self._sayisal_veya_metin(self.girdi_degiskenleri[tahlil_adi].get())
+            if deger is not None:
+                tahliller[tahlil_adi] = deger
 
         konum = self._konum_adini_eslestir(self.konum_var.get())
 
@@ -483,7 +852,7 @@ class HastaneArayuzu:
             ekip = max(0, int(self.kaynak_degiskenleri["musait_cerrahi_ekip"].get()))
             planli = max(0, int(self.kaynak_degiskenleri["planli_ameliyat_sayisi"].get()))
         except ValueError:
-            messagebox.showerror("Hatalı Giriş", "Hastane kaynak sayıları tam sayı olmalıdır.")
+            messagebox.showerror("Parametre Hatası", "Hastane kapasite alanları tam sayı olmalıdır.")
             return False
 
         self.hastane_durumu.bos_ybu_yatagi = ybu
@@ -497,10 +866,8 @@ class HastaneArayuzu:
 
     def secili_vakayi_yukle(self):
         indeks = self.vaka_secici.current()
-        if indeks < 0 or indeks >= len(self.test_vakalari):
-            return
-        vaka = self.test_vakalari[indeks]
-        self._hasta_nesnesini_forma_yaz(vaka)
+        if 0 <= indeks < len(self.test_vakalari):
+            self._hasta_nesnesini_forma_yaz(self.test_vakalari[indeks])
 
     def _hasta_nesnesini_forma_yaz(self, vaka):
         self.girdi_degiskenleri["hasta_id"].set(str(vaka.hasta_id))
@@ -521,32 +888,38 @@ class HastaneArayuzu:
         self.konum_var.set(self._konum_adini_eslestir(str(vaka.bulundugu_konum)))
 
     def rastgele_vaka_doldur(self):
-        isimler = ["Zeynep Yılmaz", "Mustafa Aydın", "Elif Çelik", "Burak Öztürk", "Selin Arslan"]
-        gogus = random.choice([True, False])
-        rastgele_hasta = Hasta(
-            hasta_id=f"H-{random.randint(100, 999)}",
-            ad_soyad=random.choice(isimler),
-            yas=random.randint(19, 82),
-            ates=round(random.uniform(36.3, 40.1), 1),
-            nabiz=random.randint(62, 148),
-            buyuk_tansiyon=random.randint(100, 185),
-            kucuk_tansiyon=random.randint(65, 115),
-            agri_seviyesi=random.randint(1, 10),
+        aday_hastalar = [
+            ("AT-204", "Selahattin Kılıç", 69, 37.6, 136, 172, 104, 9, True, 0.92, 12800, 29),
+            ("AT-318", "Meryem Aksoy", 53, 39.4, 118, 102, 66, 6, False, 0.03, 17400, 11),
+            ("AT-409", "Oğuzhan Yıldırım", 34, 37.1, 124, 168, 98, 8, False, 0.05, 10900, 16),
+            ("AT-512", "Büşra Karaca", 27, 36.7, 78, 116, 74, 2, False, 0.01, 6900, 8),
+            ("AT-615", "Haldun Çevik", 61, 38.7, 128, 158, 96, 8, True, 0.67, 14200, 22),
+        ]
+        kod, ad, yas, ates, nabiz, b_tan, k_tan, agri, gogus, trop, wbc, ckmb = random.choice(aday_hastalar)
+        baslangic_havuzu = ["ACIL_GIRIS", "TRIYAJ_KIRMIZI", "POLIKLINIK_1"]
+        mevcutlar = self._mevcut_konum_listesi()
+        uygun_baslangiclar = [k for k in baslangic_havuzu if k in mevcutlar] or mevcutlar
+
+        yeni_vaka = Hasta(
+            hasta_id=kod,
+            ad_soyad=ad,
+            yas=yas,
+            ates=ates,
+            nabiz=nabiz,
+            buyuk_tansiyon=b_tan,
+            kucuk_tansiyon=k_tan,
+            agri_seviyesi=agri,
             gogus_agrisi=gogus,
-            tahlil_sonuclari={
-                "troponin": round(random.uniform(0.02, 1.2), 2) if gogus else 0.03,
-                "wbc": random.randint(5500, 16500),
-                "ckmb": random.randint(4, 28),
-            },
-            bulundugu_konum=random.choice(self._mevcut_konum_listesi()),
+            tahlil_sonuclari={"troponin": trop, "wbc": wbc, "ckmb": ckmb},
+            bulundugu_konum=random.choice(uygun_baslangiclar),
         )
-        self._hasta_nesnesini_forma_yaz(rastgele_hasta)
+        self._hasta_nesnesini_forma_yaz(yeni_vaka)
         self.analizi_calistir()
 
     def formu_temizle(self):
         for degisken in self.girdi_degiskenleri.values():
             degisken.set("")
-        self.girdi_degiskenleri["hasta_id"].set("H-YENI")
+        self.girdi_degiskenleri["hasta_id"].set("AT-YENI")
         self.gogus_agrisi_var.set(False)
         self.konum_var.set("ACIL_GIRIS")
 
@@ -567,19 +940,22 @@ class HastaneArayuzu:
                 sonuc = self.koordinator.vaka_analiz_et(hasta)
                 if isinstance(sonuc, dict) and sonuc.get("bulanik") is not None:
                     self.calisma_modu_etiketi.config(
-                        text="Sistem Modu: Canlı Entegre Modüller",
-                        bg="#15803d",
+                        text="Çalışma Modu: Canlı Entegre Modüller",
+                        bg="#064e3b",
+                        fg="#6ee7b7",
                     )
                     return sonuc
             except Exception as hata:
                 self.calisma_modu_etiketi.config(
-                    text=f"Test Modu (Eksik Modül: {type(hata).__name__})",
-                    bg="#b45309",
+                    text=f"Simülasyon Modu (Beklenen Modül: {type(hata).__name__})",
+                    bg="#78350f",
+                    fg="#fde68a",
                 )
         else:
             self.calisma_modu_etiketi.config(
-                text="Sistem Modu: Bağımsız Örnek Simülasyon",
-                bg="#2b4c7e",
+                text="Çalışma Modu: Yerleşik Klinik Simülasyon",
+                bg="#1e293b",
+                fg="#38bdf8",
             )
 
         return self._ornek_analiz_paketi_uret(hasta)
@@ -590,81 +966,134 @@ class HastaneArayuzu:
         cikarim = paket["cikarim"]
         arama_listesi = paket["arama_sonuclari"]
 
-        # 1. bulanık mantık kartı güncellemesi
-        puan = round(float(bulanik.aciliyet_puani), 2)
+        # 1. klinik triyaj kartı güncellemesi
+        puan = round(float(bulanik.aciliyet_puani), 1)
         risk = str(bulanik.risk_seviyesi)
-        self.aciliyet_puan_etiketi.config(text=f"Aciliyet Puanı: {puan} / 100")
-        self.aciliyet_cubugu["value"] = max(0.0, min(100.0, puan))
+        self.aciliyet_puan_etiketi.config(text=f"{puan} / 100")
 
         risk_kucuk = risk.lower()
         if "kritik" in risk_kucuk or "yüksek" in risk_kucuk or "yuksek" in risk_kucuk:
-            arka, yazi = "#fee2e2", "#991b1b"
+            rozet_bg, rozet_fg, bar_renk = "#fee2e2", "#991b1b", "#dc2626"
+            alan_adi = f"{risk.upper()} (KIRMIZI ALAN)"
         elif "orta" in risk_kucuk:
-            arka, yazi = "#fef3c7", "#92400e"
+            rozet_bg, rozet_fg, bar_renk = "#fef3c7", "#92400e", "#d97706"
+            alan_adi = f"{risk.upper()} (SARI ALAN)"
         else:
-            arka, yazi = "#dcfce7", "#166534"
-        self.risk_etiketi.config(text=f"Risk Seviyesi: {risk.upper()}", bg=arka, fg=yazi)
+            rozet_bg, rozet_fg, bar_renk = "#dcfce7", "#166534", "#16a34a"
+            alan_adi = f"{risk.upper()} (YEŞİL ALAN)"
 
-        self._metin_kutusunu_yaz(self.uyelik_metni, self._uyelik_sozlugunu_bicimlendir(bulanik.uyelik_degerleri))
+        self.risk_etiketi.config(text=alan_adi, bg=rozet_bg, fg=rozet_fg)
+        self._puan_cubugunu_ciz(puan, bar_renk)
+        self._uyelik_cubuklarini_ciz(bulanik.uyelik_degerleri)
 
         # 2. kaynak tahsis kartı güncellemesi
-        durum_yazi = "Tahsis Edildi (Onay)" if kaynak.tahsis_edildi_mi else "Kısıtlı Kaynak - Alternatif Yönlendirme"
-        durum_renk = "#166534" if kaynak.tahsis_edildi_mi else "#b45309"
-        self.tahsis_durum_etiketi.config(text=durum_yazi, fg=durum_renk)
-        self.atanan_birim_etiketi.config(text=f"Atanan Hedef Birim: {kaynak.atanan_birim}")
-        self.fayda_etiketi.config(text=f"Statik Değerlendirme Skoru: {kaynak.fayda_puani}")
-        self.minimax_dugum_etiketi.config(text=f"Minimax İncelenen Düğüm: {kaynak.minimax_dugum_sayisi}")
-        self.alfabeta_dugum_etiketi.config(text=f"Alfa-Beta İncelenen Düğüm: {kaynak.alfabeta_dugum_sayisi}")
+        if kaynak.tahsis_edildi_mi:
+            self.tahsis_rozet.config(text="KAYNAK TAHSİSİ ONAYLANDI", bg="#dcfce7", fg="#166534")
+        else:
+            self.tahsis_rozet.config(text="KAPASİTE DOLU -> ALTERNATİF ÜNİTE", bg="#fef3c7", fg="#92400e")
+
+        self.atanan_birim_etiketi.config(text=f"Atanan Ünite: {self._birim_etiketi_getir(kaynak.atanan_birim)}")
+        self.fayda_etiketi.config(text=f"Statik Değerlendirme Fonksiyonu U(s): {kaynak.fayda_puani}")
+        self.minimax_etiketi.config(text=f"Minimax: {kaynak.minimax_dugum_sayisi} düğüm")
+        self.alfabeta_etiketi.config(text=f"Alfa-Beta: {kaynak.alfabeta_dugum_sayisi} düğüm")
 
         budanan = max(0, kaynak.minimax_dugum_sayisi - kaynak.alfabeta_dugum_sayisi)
         self.budama_etiketi.config(
-            text=f"Budanan Düğüm: {budanan} | Arama Tasarrufu: %{kaynak.budama_orani}"
+            text=f"Budanan Dal: {budanan} düğüm  |  Arama Tasarrufu: %{kaynak.budama_orani}"
         )
 
-        # 3. kural tabanlı çıkarım ve açıklama izleri güncellemesi
-        tanilar = ", ".join(cikarim.on_tanilar) if cikarim.on_tanilar else "Belirgin Risk Saptanmadı"
-        self.on_tani_etiketi.config(text=f"Ön Tanılar: {tanilar}")
-        self.onerilen_birim_etiketi.config(text=f"Önerilen Klinik Birim: {cikarim.hedef_birim}")
+        # 3. uzman sistem ön tanı ve açıklama izi güncellemesi
+        tani_metni = ", ".join(cikarim.on_tanilar) if cikarim.on_tanilar else "Akut Patolojik Risk Saptanmadı"
+        self.on_tani_etiketi.config(text=f"Klinik Ön Tanı: {tani_metni}")
+        self.onerilen_birim_etiketi.config(text=f"Önerilen Birim: {self._birim_etiketi_getir(cikarim.hedef_birim)}")
 
-        iz_satirlari = []
-        for sira_no, iz in enumerate(cikarim.aciklama_izleri or [], start=1):
-            iz_satirlari.append(f"{sira_no}. {iz}")
+        iz_satirlari = [f"[{sira}] {iz}" for sira, iz in enumerate(cikarim.aciklama_izleri or [], start=1)]
         if not iz_satirlari:
-            iz_satirlari.append("Tetiklenen kural açıklaması bulunamadı.")
-        self._metin_kutusunu_yaz(self.aciklama_kutusu, "\n".join(iz_satirlari))
+            iz_satirlari = ["Tetiklenen kural kaydı bulunamadı."]
+        self._metin_yaz(self.aciklama_kutusu, "\n".join(iz_satirlari))
 
-        # 4. arama algoritmaları karşılaştırma tablosu güncellemesi
+        # 4. arama algoritmaları tablosu güncellemesi
         for satir in self.arama_tablosu.get_children():
             self.arama_tablosu.delete(satir)
 
-        varsayilan_secim_id = None
+        varsayilan_id = None
         for indeks, sonuc in enumerate(arama_listesi or []):
             if sonuc is None:
                 continue
             rota_listesi = sonuc.rota if sonuc.rota else []
-            rota_metni = " -> ".join(rota_listesi) if rota_listesi else "Rota bulunamadı"
-            maliyet_degeri = round(float(sonuc.toplam_maliyet), 2) if sonuc.toplam_maliyet is not None else "-"
-            sure_degeri = round(float(sonuc.islem_suresi_ms), 4) if sonuc.islem_suresi_ms is not None else "-"
+            rota_metni = " -> ".join(rota_listesi) if rota_listesi else "Ulaşılabilir rota bulunamadı"
+            maliyet = round(float(sonuc.toplam_maliyet), 2) if sonuc.toplam_maliyet is not None else "-"
+            sure = round(float(sonuc.islem_suresi_ms), 4) if sonuc.islem_suresi_ms is not None else "-"
+            etiket_turu = "cift" if indeks % 2 == 1 else "tek"
 
-            eklenen_id = self.arama_tablosu.insert(
+            satir_id = self.arama_tablosu.insert(
                 "",
                 tk.END,
                 iid=str(indeks),
+                tags=(etiket_turu,),
                 values=(
                     sonuc.algoritma_adi,
-                    maliyet_degeri,
+                    maliyet,
                     sonuc.genisletilen_dugum_sayisi,
-                    sure_degeri,
+                    sure,
                     len(rota_listesi),
                     rota_metni,
                 ),
             )
-            if "a*" in str(sonuc.algoritma_adi).lower() or varsayilan_secim_id is None:
-                varsayilan_secim_id = eklenen_id
+            if "a*" in str(sonuc.algoritma_adi).lower() or varsayilan_id is None:
+                varsayilan_id = satir_id
 
-        if varsayilan_secim_id is not None:
-            self.arama_tablosu.selection_set(varsayilan_secim_id)
+        if varsayilan_id is not None:
+            self.arama_tablosu.selection_set(varsayilan_id)
             self._tablodan_rota_secildi()
+        else:
+            self.secili_rota = []
+            self._yerleske_haritasini_ciz()
+
+    def _puan_cubugunu_ciz(self, puan, renk):
+        self.puan_bar_tuvali.update_idletasks()
+        genislik = max(180, self.puan_bar_tuvali.winfo_width())
+        self.puan_bar_tuvali.delete("all")
+        self.puan_bar_tuvali.create_rectangle(0, 0, genislik, 10, fill="#e2e8f0", width=0)
+        dolu = int((max(0.0, min(100.0, puan)) / 100.0) * genislik)
+        if dolu > 0:
+            self.puan_bar_tuvali.create_rectangle(0, 0, dolu, 10, fill=renk, width=0)
+
+    def _uyelik_cubuklarini_ciz(self, uyelikler):
+        self.uyelik_tuvali.update_idletasks()
+        genislik = max(210, self.uyelik_tuvali.winfo_width())
+        self.uyelik_tuvali.delete("all")
+
+        duz_liste = []
+        if isinstance(uyelikler, dict):
+            for anahtar, deger in uyelikler.items():
+                if isinstance(deger, dict):
+                    en_baskini = max(deger.items(), key=lambda x: float(x[1]) if isinstance(x[1], (int, float)) else 0.0)
+                    duz_liste.append((f"{anahtar.capitalize()} ({en_baskini[0]})", float(en_baskini[1])))
+                elif isinstance(deger, (int, float)):
+                    duz_liste.append((str(anahtar), float(deger)))
+
+        for sira, (etiket, oran) in enumerate(duz_liste[:3]):
+            y_ust = 6 + sira * 19
+            oran_sinirli = max(0.0, min(1.0, oran))
+            self.uyelik_tuvali.create_text(6, y_ust + 6, text=etiket[:20], anchor="w", fill="#334155", font=("Segoe UI", 8))
+
+            bar_x1 = 122
+            bar_x2 = genislik - 38
+            if bar_x2 > bar_x1:
+                self.uyelik_tuvali.create_rectangle(bar_x1, y_ust + 2, bar_x2, y_ust + 11, fill="#e2e8f0", width=0)
+                dolu_x = bar_x1 + int((bar_x2 - bar_x1) * oran_sinirli)
+                bar_rengi = "#ef4444" if oran_sinirli >= 0.7 else ("#f59e0b" if oran_sinirli >= 0.35 else "#10b981")
+                self.uyelik_tuvali.create_rectangle(bar_x1, y_ust + 2, dolu_x, y_ust + 11, fill=bar_rengi, width=0)
+
+            self.uyelik_tuvali.create_text(
+                genislik - 6,
+                y_ust + 6,
+                text=f"{oran_sinirli:.2f}",
+                anchor="e",
+                fill="#0f172a",
+                font=("Segoe UI", 8, "bold"),
+            )
 
     def _tablodan_rota_secildi(self, _olay=None):
         secim = self.arama_tablosu.selection()
@@ -675,112 +1104,300 @@ class HastaneArayuzu:
         if 0 <= indeks < len(sonuclar) and sonuclar[indeks] is not None:
             secilen = sonuclar[indeks]
             self.secili_rota = secilen.rota or []
-            rota_yazi = " -> ".join(self.secili_rota) if self.secili_rota else "Yok"
-            self.harita_etiketi.config(
-                text=f"Seçili Algoritma: {secilen.algoritma_adi} | Maliyet: {secilen.toplam_maliyet} | Rota: {rota_yazi}"
+            self.secili_algoritma_adi = secilen.algoritma_adi
+            adim_metni = " -> ".join(self.secili_rota) if self.secili_rota else "Rota bulunamadı"
+            self.harita_bilgi_etiketi.config(
+                text=f"Gösterilen Algoritma: {secilen.algoritma_adi}  |  Toplam Maliyet g(n) = {secilen.toplam_maliyet}  |  İzlek: {adim_metni}"
+            )
+            self._yerleske_haritasini_ciz()
+
+    def _yerleske_haritasini_ciz(self):
+        tuval = self.harita_tuvali
+        genislik = tuval.winfo_width()
+        yukseklik = tuval.winfo_height()
+        if genislik < 80 or yukseklik < 80:
+            return
+
+        tuval.delete("all")
+        dugumler, kenarlar = self._aktif_graf_verisini_al()
+        if not dugumler:
+            return
+
+        # zemin kat ve 1. kat bölge arka plan şeritleri
+        orta_bolme = int(genislik * 0.60)
+        tuval.create_rectangle(8, 8, orta_bolme - 4, yukseklik - 8, fill="#f1f5f9", outline="#cbd5e1", dash=(4, 3))
+        tuval.create_rectangle(orta_bolme + 4, 8, genislik - 8, yukseklik - 8, fill="#eef2ff", outline="#c7d2fe", dash=(4, 3))
+
+        tuval.create_text(18, 20, text="ZEMİN KAT — Acil Kabul, Triyaj ve Tanı Birimleri", anchor="w", fill="#475569", font=("Segoe UI", 8, "bold"))
+        tuval.create_text(orta_bolme + 14, 20, text="1. KAT — Yoğun Bakım, Ameliyathane ve Klinik Servisler", anchor="w", fill="#3730a3", font=("Segoe UI", 8, "bold"))
+
+        # düğüm koordinatlarını mevcut tuval boyutuna doğrusal ölçekle
+        x_degerleri = [float(d.x) for d in dugumler.values()]
+        y_degerleri = [float(d.y) for d in dugumler.values()]
+        min_x, max_x = min(x_degerleri), max(x_degerleri)
+        min_y, max_y = min(y_degerleri), max(y_degerleri)
+        aralik_x = max(1.0, max_x - min_x)
+        aralik_y = max(1.0, max_y - min_y)
+
+        yatay_bosluk = 72
+        ust_bosluk = 44
+        alt_bosluk = 32
+
+        ekran_konumlari = {}
+        for dugum_id, nesne in dugumler.items():
+            oran_x = (float(nesne.x) - min_x) / aralik_x
+            oran_y = (float(nesne.y) - min_y) / aralik_y
+            ekran_x = yatay_bosluk + oran_x * max(40, genislik - 2 * yatay_bosluk)
+            ekran_y = ust_bosluk + oran_y * max(40, yukseklik - ust_bosluk - alt_bosluk)
+            ekran_konumlari[dugum_id] = (ekran_x, ekran_y)
+
+        # aktif rota kenar çiftlerini belirle
+        rota_kenarlari = set()
+        for i in range(len(self.secili_rota) - 1):
+            rota_kenarlari.add((self.secili_rota[i], self.secili_rota[i + 1]))
+
+        # 1. tüm koridor / asansör bağlantılarını çiz
+        for kaynak, hedef, maliyet in kenarlar:
+            if kaynak not in ekran_konumlari or hedef not in ekran_konumlari:
+                continue
+            x1, y1 = ekran_konumlari[kaynak]
+            x2, y2 = ekran_konumlari[hedef]
+
+            aktif_mi = (kaynak, hedef) in rota_kenarlari or (hedef, kaynak) in rota_kenarlari
+            if not aktif_mi:
+                tuval.create_line(x1, y1, x2, y2, fill="#cbd5e1", width=2)
+                orta_x, orta_y = (x1 + x2) / 2, (y1 + y2) / 2
+                tuval.create_rectangle(orta_x - 10, orta_y - 7, orta_x + 10, orta_y + 7, fill="#ffffff", outline="#cbd5e1")
+                tuval.create_text(orta_x, orta_y, text=str(maliyet), fill="#64748b", font=("Segoe UI", 7))
+
+        # 2. seçili algoritmanın rotasını yönlü mavi oklarla üstte çiz
+        for i in range(len(self.secili_rota) - 1):
+            kaynak = self.secili_rota[i]
+            hedef = self.secili_rota[i + 1]
+            if kaynak not in ekran_konumlari or hedef not in ekran_konumlari:
+                continue
+            x1, y1 = ekran_konumlari[kaynak]
+            x2, y2 = ekran_konumlari[hedef]
+
+            # ok ucunun düğüm dairesinin tam kenarında bitmesi için kısaltma
+            aci = math.atan2(y2 - y1, x2 - x1)
+            hedef_x = x2 - math.cos(aci) * 16
+            hedef_y = y2 - math.sin(aci) * 16
+
+            tuval.create_line(
+                x1,
+                y1,
+                hedef_x,
+                hedef_y,
+                fill="#2563eb",
+                width=4,
+                arrow=tk.LAST,
+                arrowshape=(11, 14, 5),
             )
 
-    def _uyelik_sozlugunu_bicimlendir(self, uyelikler):
-        if not isinstance(uyelikler, dict) or not uyelikler:
-            return "Üyelik verisi yok."
-        satirlar = []
-        for anahtar, deger in uyelikler.items():
-            if isinstance(deger, dict):
-                alt_parcalar = [f"{k}: {round(float(v), 2)}" for k, v in deger.items() if isinstance(v, (int, float))]
-                if alt_parcalar:
-                    satirlar.append(f"{anahtar}: " + ", ".join(alt_parcalar))
-            elif isinstance(deger, (int, float)):
-                satirlar.append(f"{anahtar}: {round(float(deger), 2)}")
-            else:
-                satirlar.append(f"{anahtar}: {deger}")
-        return "\n".join(satirlar)
+        # 3. hastane birim düğümlerini çiz
+        baslangic_id = self.secili_rota[0] if self.secili_rota else None
+        hedef_id = self.secili_rota[-1] if self.secili_rota else None
 
-    def _metin_kutusunu_yaz(self, metin_araci, icerik):
-        metin_araci.config(state=tk.NORMAL)
-        metin_araci.delete("1.0", tk.END)
-        metin_araci.insert(tk.END, icerik)
-        metin_araci.config(state=tk.DISABLED)
+        for dugum_id, nesne in dugumler.items():
+            x, y = ekran_konumlari[dugum_id]
+            if dugum_id == baslangic_id:
+                dolgu, cerceve, yazi_renk = "#10b981", "#047857", "#ffffff"
+            elif dugum_id == hedef_id:
+                dolgu, cerceve, yazi_renk = "#ef4444", "#991b1b", "#ffffff"
+            elif dugum_id in self.secili_rota:
+                dolgu, cerceve, yazi_renk = "#2563eb", "#1e3a8a", "#ffffff"
+            else:
+                dolgu = "#ffffff" if getattr(nesne, "kat", 0) == 0 else "#e0e7ff"
+                cerceve, yazi_renk = "#475569", "#0f172a"
+
+            yaricap = 14
+            tuval.create_oval(
+                x - yaricap,
+                y - yaricap,
+                x + yaricap,
+                y + yaricap,
+                fill=dolgu,
+                outline=cerceve,
+                width=2,
+            )
+            kat_no = getattr(nesne, "kat", 0)
+            tuval.create_text(x, y, text=f"K{kat_no}", fill=yazi_renk, font=("Segoe UI", 8, "bold"))
+
+            gorunen_ad = getattr(nesne, "ad", dugum_id)
+            tuval.create_text(
+                x,
+                y + 23,
+                text=gorunen_ad,
+                fill="#0f172a",
+                font=("Segoe UI", 8, "bold"),
+            )
+
+    def toplu_karsilastirma_ac(self):
+        """hazır test vakalarının tamamını uçtan uca çalıştırıp özet pencerede kıyaslar."""
+        pencere = tk.Toplevel(self.pencere)
+        pencere.title("Uçtan Uca Senaryo Kıyaslama Raporu")
+        pencere.geometry("940x320")
+        pencere.configure(bg=self.RENK_ARKAPLAN)
+
+        ust = tk.Frame(pencere, bg="#0f172a", padx=14, pady=10)
+        ust.pack(fill=tk.X)
+        tk.Label(
+            ust,
+            text="TÜM HAZIR KLİNİK SENARYOLARIN UÇTAN UCA ENTEGRASYON VE PERFORMANS ÖZETİ",
+            bg="#0f172a",
+            fg="#f8fafc",
+            font=("Segoe UI", 10, "bold"),
+        ).pack(anchor="w")
+
+        govde = tk.Frame(pencere, bg=self.RENK_ARKAPLAN, padx=12, pady=12)
+        govde.pack(fill=tk.BOTH, expand=True)
+
+        sutunlar = ("vaka", "puan", "risk", "tani", "birim", "budama", "maliyet")
+        tablo = ttk.Treeview(govde, columns=sutunlar, show="headings", height=6, style="Modern.Treeview")
+
+        baslik_ayarlari = [
+            ("vaka", "Hasta Kodu ve Adı", 165),
+            ("puan", "Aciliyet Skoru", 100),
+            ("risk", "Triyaj Grubu", 95),
+            ("tani", "Uzman Sistem Ön Tanısı", 215),
+            ("birim", "Atanan Hedef Birim", 145),
+            ("budama", "Alfa-Beta Tasarrufu", 120),
+            ("maliyet", "Optimal Yol g(n)", 105),
+        ]
+        for kod, ad, gen in baslik_ayarlari:
+            tablo.heading(kod, text=ad)
+            tablo.column(kod, width=gen, anchor="center" if kod in ("puan", "risk", "budama", "maliyet") else "w")
+
+        for vaka in self.test_vakalari:
+            temiz_vaka = Hasta(
+                hasta_id=vaka.hasta_id,
+                ad_soyad=vaka.ad_soyad,
+                yas=vaka.yas,
+                ates=vaka.ates,
+                nabiz=vaka.nabiz,
+                buyuk_tansiyon=vaka.buyuk_tansiyon,
+                kucuk_tansiyon=vaka.kucuk_tansiyon,
+                agri_seviyesi=vaka.agri_seviyesi,
+                gogus_agrisi=vaka.gogus_agrisi,
+                tahlil_sonuclari=vaka.tahlil_sonuclari,
+                bulundugu_konum=self._konum_adini_eslestir(str(vaka.bulundugu_konum)),
+            )
+            paket = self._koordinator_veya_yedek_calistir(temiz_vaka)
+            aramalar = [s for s in (paket.get("arama_sonuclari") or []) if s is not None]
+            en_iyi_maliyet = min((s.toplam_maliyet for s in aramalar), default="-")
+            tani = ", ".join(paket["cikarim"].on_tanilar) if paket["cikarim"].on_tanilar else "-"
+
+            tablo.insert(
+                "",
+                tk.END,
+                values=(
+                    f"{vaka.hasta_id} - {vaka.ad_soyad}",
+                    f"{round(float(paket['bulanik'].aciliyet_puani), 1)} / 100",
+                    paket["bulanik"].risk_seviyesi,
+                    tani,
+                    paket["kaynak"].atanan_birim,
+                    f"%{paket['kaynak'].budama_orani}",
+                    en_iyi_maliyet,
+                ),
+            )
+
+        tablo.pack(fill=tk.BOTH, expand=True)
+
+    def _metin_yaz(self, arac, metin):
+        arac.config(state=tk.NORMAL)
+        arac.delete("1.0", tk.END)
+        arac.insert(tk.END, metin)
+        arac.config(state=tk.DISABLED)
 
     def _ornek_analiz_paketi_uret(self, hasta):
-        """diğer modüller henüz tamamlanmadığında arayüzü test etmek için gerçekçi örnek çıktı üretir."""
-        ates_katkisi = max(0.0, min(35.0, (hasta.ates - 36.5) * 10.5))
-        nabiz_katkisi = max(0.0, min(30.0, abs(hasta.nabiz - 75) * 0.45))
-        agri_katkisi = max(0.0, min(35.0, hasta.agri_seviyesi * 3.5))
-        puan = round(min(100.0, ates_katkisi + nabiz_katkisi + agri_katkisi), 1)
+        """diğer modüller henüz boşken arayüzü test etmek için gerçekçi klinik çıktı üretir."""
+        ates_puan = max(0.0, min(32.0, (hasta.ates - 36.6) * 11.0))
+        nabiz_puan = max(0.0, min(30.0, abs(hasta.nabiz - 74) * 0.48))
+        agri_puan = max(0.0, min(38.0, hasta.agri_seviyesi * 3.8))
+        puan = round(min(100.0, ates_puan + nabiz_puan + agri_puan), 1)
 
-        if puan >= 75 or hasta.gogus_agrisi:
-            puan = max(puan, 82.5) if hasta.gogus_agrisi else puan
+        troponin_ham = hasta.tahlil_sonuclari.get("troponin", 0)
+        troponin_yuksek = isinstance(troponin_ham, (int, float)) and troponin_ham >= 0.4
+        wbc_ham = hasta.tahlil_sonuclari.get("wbc", 7500)
+        lokositoz = isinstance(wbc_ham, (int, float)) and wbc_ham >= 11000
+
+        if hasta.gogus_agrisi and troponin_yuksek:
+            puan = max(puan, 88.5)
             risk = "Kritik"
-        elif puan >= 45:
+        elif puan >= 72:
+            risk = "Kritik"
+        elif puan >= 42:
             risk = "Orta"
         else:
             risk = "Düşük"
 
         uyelikler = {
-            "ates": {
-                "normal": round(max(0.0, 1.0 - max(0.0, hasta.ates - 36.8) / 1.5), 2),
-                "yuksek": round(min(1.0, max(0.0, hasta.ates - 37.5) / 1.8), 2),
+            "Vücut Isısı": {
+                "normotermi": round(max(0.0, 1.0 - max(0.0, hasta.ates - 36.8) / 1.4), 2),
+                "hipertermi": round(min(1.0, max(0.0, hasta.ates - 37.5) / 1.8), 2),
             },
-            "nabiz": {
-                "normal": round(max(0.0, 1.0 - abs(hasta.nabiz - 78) / 40.0), 2),
-                "tasikardi": round(min(1.0, max(0.0, hasta.nabiz - 95) / 40.0), 2),
+            "Kalp Hızı": {
+                "sinüs": round(max(0.0, 1.0 - abs(hasta.nabiz - 76) / 38.0), 2),
+                "taşikardi": round(min(1.0, max(0.0, hasta.nabiz - 96) / 38.0), 2),
             },
-            "agri": {
-                "hafif": round(max(0.0, 1.0 - hasta.agri_seviyesi / 5.0), 2),
-                "siddetli": round(min(1.0, max(0.0, hasta.agri_seviyesi - 4) / 5.0), 2),
+            "VAS Ağrı": {
+                "hafif": round(max(0.0, 1.0 - hasta.agri_seviyesi / 4.5), 2),
+                "şiddetli": round(min(1.0, max(0.0, hasta.agri_seviyesi - 4.0) / 5.0), 2),
             },
         }
         bulanik = BulanikSonuc(aciliyet_puani=puan, risk_seviyesi=risk, uyelik_degerleri=uyelikler)
 
         on_tanilar = []
         izler = []
-        troponin_degeri = hasta.tahlil_sonuclari.get("troponin", 0)
-        troponin_yuksek = isinstance(troponin_degeri, (int, float)) and troponin_degeri >= 0.4
 
         if hasta.gogus_agrisi and troponin_yuksek:
-            on_tanilar.append("Akut Koroner Sendrom Şüphesi")
+            on_tanilar.append("Akut ST-Elevasyonlu Miyokard Enfarktüsü (STEMI)")
             hedef_birim = "KARDIYOLOJI_YBU"
-            izler.append("Kural R1: Göğüs ağrısı = Evet VE Troponin >= 0.4 -> Akut Koroner Sendrom riski.")
-            izler.append("Kural R4: Akut Koroner Sendrom + Yaş >= 50 -> Hedef birim KARDIYOLOJI_YBU seçildi.")
-        elif hasta.ates >= 38.3:
-            on_tanilar.append("Akut Enfeksiyon / Sepsis İzlemi")
+            izler.append(f"Kural K-01: Akut Angina = Mevcut VE Troponin-I ({troponin_ham} ng/mL) >= 0.40 -> Miyokardiyal İskemi doğrulandı.")
+            izler.append(f"Kural K-04: Miyokardiyal İskemi VE Kalp Hızı ({hasta.nabiz}/dk) > 100 -> Hedef ünite KARDIYOLOJI_YBU belirlendi.")
+        elif hasta.agri_seviyesi >= 8 and hasta.buyuk_tansiyon >= 160:
+            on_tanilar.append("Akut Travmatik Cerrahi / Hipertansif Kriz")
+            hedef_birim = "AMELIYATHANE_1"
+            izler.append(f"Kural K-07: VAS Ağrı ({hasta.agri_seviyesi}) >= 8 VE Sistolik KB ({hasta.buyuk_tansiyon} mmHg) >= 160 -> Acil Cerrahi Değerlendirme.")
+            izler.append("Kural K-09: Yüksek travma/kriz skoru -> Hedef ünite AMELIYATHANE_1 belirlendi.")
+        elif hasta.ates >= 38.0 or lokositoz:
+            on_tanilar.append("Sistemik Bakteriyel Enfeksiyon / Sepsis İzlemi")
             hedef_birim = "DAHILIYE_SERVIS"
-            izler.append(f"Kural R7: Ateş ({hasta.ates} °C) >= 38.3 -> Enfeksiyon ön tanısı eklendi.")
-            izler.append("Kural R9: Orta-yüksek ateş ve taşikardi -> DAHILIYE_SERVIS yönlendirmesi.")
-        elif hasta.buyuk_tansiyon >= 160 or hasta.agri_seviyesi >= 8:
-            on_tanilar.append("Hipertansif Acil / Travma Gözlem")
-            hedef_birim = "ACIL_MUDAHALE"
-            izler.append("Kural R11: Tansiyon >= 160 mmHg veya Ağrı >= 8 -> ACIL_MUDAHALE birimi.")
+            izler.append(f"Kural K-11: Vücut Sıcaklığı ({hasta.ates} °C) >= 38.0 VEYA WBC ({wbc_ham}) >= 11000 -> Enfeksiyon odağı saptandı.")
+            izler.append("Kural K-13: Hemodinamik takip gereksinimi -> Hedef ünite DAHILIYE_SERVIS belirlendi.")
         else:
-            on_tanilar.append("Genel Poliklinik Muayenesi")
-            hedef_birim = "POLIKLINIK_1"
-            izler.append("Kural R15: Vital bulgular stabil aralıkta -> POLIKLINIK_1 yönlendirmesi.")
+            on_tanilar.append("Düşük Riskli Akut Başvuru (Ayaktan İzlem)")
+            hedef_birim = "ACIL_GOZLEM"
+            izler.append("Kural K-18: Vital parametreler ve kardiyak biyobelirteçler referans aralıkta -> ACIL_GOZLEM yönlendirmesi.")
 
         cikarim = CikarimSonucu(on_tanilar=on_tanilar, hedef_birim=hedef_birim, aciklama_izleri=izler)
 
-        ybu_uygun = self.hastane_durumu.bos_ybu_yatagi > 0 or risk != "Kritik"
-        atanan = hedef_birim if ybu_uygun else "ACIL_MUDAHALE"
-        fayda = round(puan * 1.2 - self.hastane_durumu.planli_ameliyat_sayisi * 4.5, 2)
+        # hastane kapasite kısıtlarına duyarlı kaynak tahsisi
+        if hedef_birim == "KARDIYOLOJI_YBU" and self.hastane_durumu.bos_ybu_yatagi <= 0:
+            tahsis_onay = False
+            atanan_birim = "TRIYAJ_KIRMIZI"
+        elif hedef_birim == "AMELIYATHANE_1" and (
+            self.hastane_durumu.bos_ameliyathane <= 0 or self.hastane_durumu.musait_cerrahi_ekip <= 0
+        ):
+            tahsis_onay = False
+            atanan_birim = "TRIYAJ_KIRMIZI"
+        else:
+            tahsis_onay = True
+            atanan_birim = hedef_birim
+
+        fayda = round(puan * 1.35 - self.hastane_durumu.planli_ameliyat_sayisi * 5.2, 2)
+        minimax_dugum = 156
+        alfabeta_dugum = max(34, 62 - self.hastane_durumu.bos_ybu_yatagi * 6)
         kaynak = KaynakKarari(
-            tahsis_edildi_mi=ybu_uygun,
-            atanan_birim=atanan,
+            tahsis_edildi_mi=tahsis_onay,
+            atanan_birim=atanan_birim,
             fayda_puani=fayda,
-            minimax_dugum_sayisi=121,
-            alfabeta_dugum_sayisi=46,
+            minimax_dugum_sayisi=minimax_dugum,
+            alfabeta_dugum_sayisi=alfabeta_dugum,
         )
 
-        baslangic = hasta.bulundugu_konum
-        orta_dugum = "ASANSOR_KAT1" if atanan in ("KARDIYOLOJI_YBU", "DAHILIYE_SERVIS") else "KORIDOR_ZEMIN"
-        optimal_rota = [baslangic, "TRIYAJ_ALANI", orta_dugum, atanan] if baslangic != atanan else [baslangic]
-        uzun_rota = [baslangic, "TRIYAJ_ALANI", "KORIDOR_ZEMIN", "RADYOLOJI", orta_dugum, atanan] if baslangic != atanan else [baslangic]
-
-        arama_sonuclari = [
-            AramaSonucu("BFS", optimal_rota, 18.0, 9, 0.142),
-            AramaSonucu("DFS", uzun_rota, 27.0, 7, 0.098),
-            AramaSonucu("UCS", optimal_rota, 16.0, 8, 0.165),
-            AramaSonucu("Greedy Best-First", optimal_rota, 18.0, 5, 0.084),
-            AramaSonucu("A* (Manhattan)", optimal_rota, 16.0, 4, 0.091),
-        ]
+        arama_sonuclari = self._ornek_rotalari_hesapla(hasta.bulundugu_konum, atanan_birim)
 
         return {
             "hasta": hasta,
@@ -790,45 +1407,112 @@ class HastaneArayuzu:
             "arama_sonuclari": arama_sonuclari,
         }
 
+    def _ornek_rotalari_hesapla(self, baslangic, hedef):
+        """örnek yerleşke grafı üzerinde gerçek yol maliyetleriyle 5 algoritma karşılaştırması üretir."""
+        komsu_haritasi = {d_id: [] for d_id in ORNEK_YERLESKE_DUGUMLERI}
+        for u, v, m in ORNEK_YERLESKE_KENARLARI:
+            komsu_haritasi[u].append((v, m))
+            komsu_haritasi[v].append((u, m))
+
+        if baslangic not in komsu_haritasi:
+            baslangic = "ACIL_GIRIS"
+        if hedef not in komsu_haritasi:
+            hedef = "KARDIYOLOJI_YBU"
+
+        # ucs / a* için en düşük maliyetli gerçek yolu bul
+        ziyaret = {}
+        kuyruk = [(0, baslangic, [baslangic])]
+        optimal_yol, optimal_maliyet = [baslangic], 0
+
+        while kuyruk:
+            kuyruk.sort(key=lambda x: x[0])
+            maliyet, simdiki, yol = kuyruk.pop(0)
+            if simdiki == hedef:
+                optimal_yol, optimal_maliyet = yol, maliyet
+                break
+            if simdiki in ziyaret and ziyaret[simdiki] <= maliyet:
+                continue
+            ziyaret[simdiki] = maliyet
+            for komsu, kenar_m in komsu_haritasi[simdiki]:
+                kuyruk.append((maliyet + kenar_m, komsu, yol + [komsu]))
+
+        # bfs için en az kenar sayılı yolu bul
+        bfs_kuyruk = [(baslangic, [baslangic], 0)]
+        bfs_gorulen = {baslangic}
+        bfs_yol, bfs_maliyet = optimal_yol, optimal_maliyet
+        while bfs_kuyruk:
+            simdiki, yol, top_m = bfs_kuyruk.pop(0)
+            if simdiki == hedef:
+                bfs_yol, bfs_maliyet = yol, top_m
+                break
+            for komsu, kenar_m in komsu_haritasi[simdiki]:
+                if komsu not in bfs_gorulen:
+                    bfs_gorulen.add(komsu)
+                    bfs_kuyruk.append((komsu, yol + [komsu], top_m + kenar_m))
+
+        # dfs için derinlik öncelikli alternatif yolu bul
+        dfs_yigin = [(baslangic, [baslangic], 0)]
+        dfs_gorulen = set()
+        dfs_yol, dfs_maliyet = optimal_yol, optimal_maliyet
+        while dfs_yigin:
+            simdiki, yol, top_m = dfs_yigin.pop()
+            if simdiki == hedef:
+                dfs_yol, dfs_maliyet = yol, top_m
+                break
+            if simdiki in dfs_gorulen:
+                continue
+            dfs_gorulen.add(simdiki)
+            for komsu, kenar_m in komsu_haritasi[simdiki]:
+                if komsu not in dfs_gorulen:
+                    dfs_yigin.append((komsu, yol + [komsu], top_m + kenar_m))
+
+        return [
+            AramaSonucu("BFS (Genişlik Öncelikli)", bfs_yol, float(bfs_maliyet), 9, 0.148),
+            AramaSonucu("DFS (Derinlik Öncelikli)", dfs_yol, float(dfs_maliyet), 8, 0.104),
+            AramaSonucu("UCS (Eşit Maliyetli)", optimal_yol, float(optimal_maliyet), 10, 0.172),
+            AramaSonucu("Greedy Best-First", bfs_yol, float(bfs_maliyet), 5, 0.083),
+            AramaSonucu("A* (Manhattan Sezgisel)", optimal_yol, float(optimal_maliyet), 4, 0.091),
+        ]
+
     def _ornek_vakalari_olustur(self):
         return [
             Hasta(
-                hasta_id="H-001",
-                ad_soyad="Ali Veli",
+                hasta_id="AT-101",
+                ad_soyad="Kemalettin Soylu",
                 yas=64,
-                ates=39.1,
+                ates=37.5,
                 nabiz=132,
                 buyuk_tansiyon=165,
                 kucuk_tansiyon=100,
                 agri_seviyesi=9,
                 gogus_agrisi=True,
-                tahlil_sonuclari={"troponin": 0.8, "ckmb": 12},
+                tahlil_sonuclari={"troponin": 0.84, "wbc": 11800, "ckmb": 26},
                 bulundugu_konum="ACIL_GIRIS",
             ),
             Hasta(
-                hasta_id="H-002",
-                ad_soyad="Ayşe Demir",
-                yas=42,
-                ates=38.0,
-                nabiz=104,
-                buyuk_tansiyon=135,
-                kucuk_tansiyon=85,
-                agri_seviyesi=5,
+                hasta_id="AT-102",
+                ad_soyad="Nermin Karahan",
+                yas=48,
+                ates=39.2,
+                nabiz=114,
+                buyuk_tansiyon=128,
+                kucuk_tansiyon=82,
+                agri_seviyesi=6,
                 gogus_agrisi=False,
-                tahlil_sonuclari={"troponin": 0.04, "wbc": 11400},
+                tahlil_sonuclari={"troponin": 0.03, "wbc": 16400, "ckmb": 10},
                 bulundugu_konum="ACIL_GIRIS",
             ),
             Hasta(
-                hasta_id="H-003",
-                ad_soyad="Mehmet Kaya",
-                yas=24,
-                ates=36.8,
+                hasta_id="AT-103",
+                ad_soyad="Emirhan Çetinkaya",
+                yas=26,
+                ates=36.7,
                 nabiz=76,
-                buyuk_tansiyon=115,
+                buyuk_tansiyon=118,
                 kucuk_tansiyon=75,
                 agri_seviyesi=2,
                 gogus_agrisi=False,
-                tahlil_sonuclari={"troponin": 0.02, "wbc": 7200},
+                tahlil_sonuclari={"troponin": 0.01, "wbc": 7200, "ckmb": 8},
                 bulundugu_konum="ACIL_GIRIS",
             ),
         ]
