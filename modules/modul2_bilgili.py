@@ -9,11 +9,25 @@
 #
 # Her fonksiyon models.py içindeki AramaSonucu nesnesini döndürür.
 
-import heapq
 import math
 import time
 
-from models import AramaSonucu
+try:
+    # kök dizinden (main.py, test_senaryolari.py) çalıştırıldığında
+    from models import AramaSonucu
+    from modules.modul2_bilgisiz import OncelikKuyrugu
+except ImportError:
+    # dosya tek başına çalıştırıldığında üst klasörü import yoluna ekle
+    import os
+    import sys
+
+    sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+    from models import AramaSonucu
+    from modules.modul2_bilgisiz import OncelikKuyrugu
+
+# OPEN listesi için hüseyin'in sıfırdan yazdığı min-heap öncelik kuyruğunu kullanıyoruz
+# (proje "veri yapıları sıfırdan yazılmalı" dediği için hazır kütüphane kullanılmadı).
+# Kuyruğa demet (tuple) eklenir, en küçük demet önce çıkar.
 
 # Katlar arası geçişte h(n)'e eklenen alt sınır.
 # En hızlı asansör (ACIL_ASANSOR) kat başına 10 maliyetli olduğu için 10 seçildi.
@@ -121,7 +135,8 @@ def greedy_ara(graf, baslangic, hedef, sezgisel="manhattan",
     # OPEN: öncelik kuyruğu (heap). Eleman: (h, sira_no, dugum_id)
     # sira_no eşit h değerlerinde ilk eklenenin önce çıkmasını sağlar.
     sira_no = 0
-    open_listesi = [(sezgisel_hesapla(graf, baslangic, hedef, sezgisel), sira_no, baslangic)]
+    open_listesi = OncelikKuyrugu()
+    open_listesi.ekle((sezgisel_hesapla(graf, baslangic, hedef, sezgisel), sira_no, baslangic))
     open_kumesi = {baslangic}       # OPEN'da olanları hızlı kontrol etmek için
 
     closed_kumesi = set()           # CLOSED: genişletilmiş düğümler
@@ -130,19 +145,19 @@ def greedy_ara(graf, baslangic, hedef, sezgisel="manhattan",
     ebeveyn = {baslangic: None}     # rota için: dugum -> geldiği düğüm
     g_degeri = {baslangic: 0}       # sadece raporlamak için gerçek maliyet
 
-    while open_listesi:
-        _, _, mevcut = heapq.heappop(open_listesi)
+    while not open_listesi.bos_mu():
+        _, _, mevcut = open_listesi.cikar()
         open_kumesi.discard(mevcut)
+
+        # düğümü genişlet ve CLOSED'a ekle
+        closed_kumesi.add(mevcut)
+        closed_sirasi.append(mevcut)
 
         # hedef testi düğüm OPEN'dan çıkarken yapılır
         if mevcut == hedef:
             rota = _rotayi_olustur(ebeveyn, hedef)
             return _sonuc_olustur(algoritma_adi, rota, g_degeri[hedef],
                                   len(closed_sirasi), baslangic_zamani, closed_sirasi)
-
-        # düğümü genişlet ve CLOSED'a ekle
-        closed_kumesi.add(mevcut)
-        closed_sirasi.append(mevcut)
 
         for komsu, maliyet in graf.komsulari_getir(mevcut, sadece_sedye_uygun, steril_izin):
             # daha önce görülen (OPEN veya CLOSED) düğüm tekrar eklenmez
@@ -152,7 +167,7 @@ def greedy_ara(graf, baslangic, hedef, sezgisel="manhattan",
             g_degeri[komsu] = g_degeri[mevcut] + maliyet
             sira_no += 1
             h = sezgisel_hesapla(graf, komsu, hedef, sezgisel)
-            heapq.heappush(open_listesi, (h, sira_no, komsu))
+            open_listesi.ekle((h, sira_no, komsu))
             open_kumesi.add(komsu)
 
     # OPEN boşaldı ve hedef bulunamadı -> yol yok
@@ -188,7 +203,8 @@ def a_star_ara(graf, baslangic, hedef, sezgisel="manhattan",
     # f eşitse h'si küçük olan (hedefe daha yakın) önce seçilir.
     sira_no = 0
     h0 = sezgisel_hesapla(graf, baslangic, hedef, sezgisel)
-    open_listesi = [(h0, h0, sira_no, baslangic)]
+    open_listesi = OncelikKuyrugu()
+    open_listesi.ekle((h0, h0, sira_no, baslangic))
 
     closed_kumesi = set()
     closed_sirasi = []
@@ -196,21 +212,21 @@ def a_star_ara(graf, baslangic, hedef, sezgisel="manhattan",
     g_degeri = {baslangic: 0}       # şu ana kadar bulunan en iyi g(n)
     ebeveyn = {baslangic: None}
 
-    while open_listesi:
-        _, _, _, mevcut = heapq.heappop(open_listesi)
+    while not open_listesi.bos_mu():
+        _, _, _, mevcut = open_listesi.cikar()
 
         # aynı düğüm OPEN'a daha iyi g ile tekrar eklenmiş olabilir,
         # eski (kötü) kopyası çıkarsa atla
         if mevcut in closed_kumesi:
             continue
 
+        closed_kumesi.add(mevcut)
+        closed_sirasi.append(mevcut)
+
         if mevcut == hedef:
             rota = _rotayi_olustur(ebeveyn, hedef)
             return _sonuc_olustur(algoritma_adi, rota, g_degeri[hedef],
                                   len(closed_sirasi), baslangic_zamani, closed_sirasi)
-
-        closed_kumesi.add(mevcut)
-        closed_sirasi.append(mevcut)
 
         for komsu, maliyet in graf.komsulari_getir(mevcut, sadece_sedye_uygun, steril_izin):
             if komsu in closed_kumesi:
@@ -224,7 +240,7 @@ def a_star_ara(graf, baslangic, hedef, sezgisel="manhattan",
                 ebeveyn[komsu] = mevcut
                 h = sezgisel_hesapla(graf, komsu, hedef, sezgisel)
                 sira_no += 1
-                heapq.heappush(open_listesi, (yeni_g + h, h, sira_no, komsu))
+                open_listesi.ekle((yeni_g + h, h, sira_no, komsu))  
 
     return _sonuc_olustur(algoritma_adi, [], float("inf"),
                           len(closed_sirasi), baslangic_zamani, closed_sirasi)
@@ -252,17 +268,16 @@ def sonuclari_yazdir(sonuclar):
               f"{s.islem_suresi_ms:>12}  {' -> '.join(s.rota)}")
 
 
-# Proje kök dizininden çalıştırmak için:  python -m modules.modul2_bilgili
+# tek başına çalıştırıldığında metehan'ın 3 test haritasında 5 algoritmayı karşılaştır
 if __name__ == "__main__":
-    from modules.modul1_ajan import varsayilan_graf_olustur
+    from modules.modul1_ajan import test_haritalarini_getir
+    # sadece karşılaştırma tablosu için hüseyin'in bfs/dfs/ucs sonuçlarını da alıyoruz
+    from modules.modul2_bilgisiz import bilgisiz_arama_karsilastir
 
-    graf = varsayilan_graf_olustur()
-    senaryolar = [
-        ("acil_giris", "AMELIYATHANE_1"),
-        ("ACIL_GIRIS", "KARDIYOLOJI_YBU"),
-        ("ECZANE_ROBOT_USSU", "KIRMIZI_ALAN"),
-        ("ACIL_GIRIS", "NOROLOJI_INME"),
-    ]
-    for bas, hed in senaryolar:
-        print(f"\n=== {bas} -> {hed} ===")
-        sonuclari_yazdir(bilgili_aramalari_karsilastir(graf, bas, hed))
+    for anahtar, paket in test_haritalarini_getir().items():
+        graf = paket["graf"]
+        print(f"\n[{anahtar.upper()}] {paket['aciklama']}")
+        for bas, hed in paket["ornek_rotalar"]:
+            print(f"\n=== {bas} -> {hed} ===")
+            sonuclar = bilgisiz_arama_karsilastir(graf, bas, hed) + bilgili_aramalari_karsilastir(graf, bas, hed)
+            sonuclari_yazdir(sonuclar)
