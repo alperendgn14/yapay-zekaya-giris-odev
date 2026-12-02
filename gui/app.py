@@ -15,9 +15,10 @@ from models import (
     CikarimSonucu,
     BulanikSonuc,
     KaynakKarari,
-    AramaSonucu,
 )
 from modules.modul1_ajan import varsayilan_graf_olustur
+from modules.modul2_bilgisiz import bfs_ara, dfs_ara, ucs_ara
+from modules.modul2_bilgili import greedy_ara, a_star_ara
 
 
 KISA_ADLAR = {
@@ -533,24 +534,13 @@ class HastaneArayuzu:
 
         baslangic = hasta.bulundugu_konum
         hedef = paket["kaynak"].atanan_birim
-        aramalar = list(paket["arama_sonuclari"])
-
-        try:
-            from modules.modul2_bilgisiz import bfs_ara, dfs_ara, ucs_ara
-            aramalar[0] = bfs_ara(self.graf, baslangic, hedef)
-            aramalar[1] = dfs_ara(self.graf, baslangic, hedef)
-            aramalar[2] = ucs_ara(self.graf, baslangic, hedef)
-        except Exception:
-            pass
-
-        try:
-            from modules.modul2_bilgili import greedy_ara, a_star_ara
-            aramalar[3] = greedy_ara(self.graf, baslangic, hedef)
-            aramalar[4] = a_star_ara(self.graf, baslangic, hedef)
-        except Exception:
-            pass
-
-        paket["arama_sonuclari"] = aramalar
+        paket["arama_sonuclari"] = [
+            bfs_ara(self.graf, baslangic, hedef),
+            dfs_ara(self.graf, baslangic, hedef),
+            ucs_ara(self.graf, baslangic, hedef),
+            greedy_ara(self.graf, baslangic, hedef),
+            a_star_ara(self.graf, baslangic, hedef),
+        ]
         return paket
 
     def _ekrani_guncelle(self, paket):
@@ -737,78 +727,8 @@ class HastaneArayuzu:
         kaynak = KaynakKarari(onay, atanan, round(puan * 1.2, 1), 156, 54)
         bulanik = BulanikSonuc(round(puan, 1), risk, {})
         cikarim = CikarimSonucu([tani], hedef, izler)
-        aramalar = self._ornek_aramalar(hasta.bulundugu_konum, atanan)
 
-        return {"hasta": hasta, "cikarim": cikarim, "bulanik": bulanik, "kaynak": kaynak, "arama_sonuclari": aramalar}
-
-    def _sezgisel(self, a, b):
-        da, db = self.graf.dugum_getir(a), self.graf.dugum_getir(b)
-        return abs(da.x - db.x) + abs(da.y - db.y) + abs(da.kat - db.kat) * 10
-
-    def _ornek_aramalar(self, baslangic, hedef):
-        b = self.graf.id_duzenle(baslangic)
-        h = self.graf.id_duzenle(hedef)
-
-        # bfs
-        kuyruk, gorulen = [(b, [b], 0.0)], {b}
-        bfs_y, bfs_m, bfs_g = [], float("inf"), 0
-        while kuyruk:
-            s, yol, m = kuyruk.pop(0)
-            bfs_g += 1
-            if s == h:
-                bfs_y, bfs_m = yol, m
-                break
-            for k, km in self.graf.komsulari_getir(s):
-                if k not in gorulen:
-                    gorulen.add(k)
-                    kuyruk.append((k, yol + [k], m + km))
-
-        # dfs
-        yigin, d_gor = [(b, [b], 0.0)], set()
-        dfs_y, dfs_m, dfs_g = [], float("inf"), 0
-        while yigin:
-            s, yol, m = yigin.pop()
-            if s in d_gor:
-                continue
-            d_gor.add(s)
-            dfs_g += 1
-            if s == h:
-                dfs_y, dfs_m = yol, m
-                break
-            for k, km in reversed(self.graf.komsulari_getir(s)):
-                if k not in d_gor:
-                    yigin.append((k, yol + [k], m + km))
-
-        # a* ve ucs
-        def oncelikli_ara(sezgisel_kullan):
-            acik, kapali = [(0.0, 0.0, b, [b])], set()
-            gen = 0
-            while acik:
-                acik.sort(key=lambda x: x[0])
-                _, g_m, s, yol = acik.pop(0)
-                if s in kapali:
-                    continue
-                kapali.add(s)
-                gen += 1
-                if s == h:
-                    return yol, g_m, gen
-                for k, km in self.graf.komsulari_getir(s):
-                    if k not in kapali:
-                        yg = g_m + km
-                        f = yg + (self._sezgisel(k, h) if sezgisel_kullan else 0.0)
-                        acik.append((f, yg, k, yol + [k]))
-            return [], float("inf"), gen
-
-        ucs_y, ucs_m, ucs_g = oncelikli_ara(False)
-        as_y, as_m, as_g = oncelikli_ara(True)
-
-        return [
-            AramaSonucu("BFS", bfs_y, bfs_m, bfs_g, 0.14),
-            AramaSonucu("DFS", dfs_y, dfs_m, dfs_g, 0.11),
-            AramaSonucu("UCS", ucs_y, ucs_m, ucs_g, 0.17),
-            AramaSonucu("Greedy", bfs_y, bfs_m, max(3, as_g), 0.08),
-            AramaSonucu("A*", as_y, as_m, as_g, 0.09),
-        ]
+        return {"hasta": hasta, "cikarim": cikarim, "bulanik": bulanik, "kaynak": kaynak, "arama_sonuclari": []}
 
     def _varsayilan_vakalar(self):
         return [
