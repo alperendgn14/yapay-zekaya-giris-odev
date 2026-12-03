@@ -223,12 +223,14 @@ def ortam_karakterizasyonunu_getir():
     return [
         {
             "ozellik": "Gözlemlenebilirlik",
-            "deger": "Kısmi Gözlemlenebilir (Partially Observable)",
+            "deger": "Kısmi Gözlemlenebilir (Partially Observable | Rota Alt Problemi: Tam Gözlemlenebilir)",
             "gerekce": (
-                "Sensörler vital bulguları ve boş yatak sayısını okur ama tam tetkik "
-                "çıkmadan iç patolojiler, koridordaki ani insan kalabalığı veya yoldaki "
-                "yeni ambulanslar bilinemez. Sabit harita üzerinde rota araması alt "
-                "problem olarak tam gözlemlenebilir kabul edilir."
+                "Sensörler vital bulguları ve boş yatak sayısını okur; ancak tam tetkik "
+                "çıkmadan iç patolojiler, hastanenin anlık koridor yoğunluğu veya yoldaki "
+                "yeni ambulanslar tümüyle görülemez (anlık yoğunluğun tam görülememesi kısmi "
+                "gözlemlenebilirliğe örnektir). Sabit haritada ise tüm düğümler, geçişler "
+                "ve maliyetler görülebildiği için rota arama alt problemi tam "
+                "gözlemlenebilir kabul edilir."
             ),
         },
         {
@@ -279,10 +281,15 @@ def ortam_karakterizasyonunu_getir():
         },
         {
             "ozellik": "Ortam Bilgisi (Ek)",
-            "deger": "Kısmen Bilinen (Partially Known)",
+            "deger": "Kısmen Bilinen (Partially Known | Rota Alt Problemi: Bilinen)",
             "gerekce": (
-                "Kat planı ve tıbbi kurallar baştan tanımlıdır ama anlık koridor "
-                "tıkanması, asansör arızası ve hastanın kesin tanısı çalışırken görülür."
+                "Sabit haritada kat planı, düğüm geçişleri ve yol maliyetleri baştan "
+                "tanımlıdır ve tamamen bilinir (rota alt problemi bilinen ortamdır). "
+                "Hastane genelinde ise klinik müdahale eyleminin hastayı kesin "
+                "iyileştirme veya kötüleştirme olasılığı, yoğun saatlerde asansör çağırma "
+                "veya koridor kullanımının gecikme olasılık dağılımı ve acil kaynak "
+                "tahsisinin planlı ameliyatları erteleme olasılığı baştan tam "
+                "bilinmediği için genel ortam kısmen bilinen kabul edilir."
             ),
         },
     ]
@@ -317,8 +324,13 @@ def peas_ozetini_yazdir():
     print("=" * 72)
 
 
+_BELIRTILMEDI = object()
+
+
 class HastaneGrafi:
     """Hastaneyi katlı ve ağırlıklı graf G = (V, E) olarak tutar."""
+
+    _SEZGISEL_TOLERANS = 0.001
 
     def __init__(self, hastane_adi="Akıllı Sağlık Yerleşkesi (A & B Blok)"):
         self.hastane_adi = hastane_adi
@@ -388,13 +400,30 @@ class HastaneGrafi:
             dugum.kat,
         )
 
+    @staticmethod
+    def _kenar_asgari_maliyeti(dugum_u, dugum_v, kat_carpani=10):
+        # Tum alt sinir denetimlerinde ortak Manhattan + kat * carpan kurali
+        return (
+            abs(dugum_u.x - dugum_v.x)
+            + abs(dugum_u.y - dugum_v.y)
+            + abs(dugum_u.kat - dugum_v.kat) * kat_carpani
+        )
+
+    def _alt_sinirla_dogrula(self, maliyet, asgari, hata_mesaji):
+        # 0.001 toleransi asarsa reddet; tolerans icindeyse alt sinirin altinda saklama
+        if maliyet + self._SEZGISEL_TOLERANS < asgari:
+            raise ValueError(hata_mesaji)
+        if maliyet < asgari:
+            return asgari
+        return maliyet
+
     def dugum_ekle(
         self,
         dugum,
-        blok="A Blok",
-        bolge="genel",
-        birim_tipi="birim",
-        aciklama="",
+        blok=_BELIRTILMEDI,
+        bolge=_BELIRTILMEDI,
+        birim_tipi=_BELIRTILMEDI,
+        aciklama=_BELIRTILMEDI,
         uzerine_yaz=False,
     ):
         # Düğüm ekler veya uzerine_yaz=True iken günceller.
@@ -410,43 +439,76 @@ class HastaneGrafi:
 
         yeni_kopya = self._dugum_kopyala(dugum, dugum_id=dugum_id)
 
-        # guncellerken kenar maliyeti a* alt sinirinin altina dusmesin diye kontrol
+        # guncellerken hem guncel hem varsayilan maliyet a* alt sinirinin altina dusmesin
+        degisecek_kenarlar = []
         if dugum_id in self.dugumler:
             for (a, b), detay in self.kenar_detaylari.items():
                 if a == dugum_id or b == dugum_id:
                     da = yeni_kopya if a == dugum_id else self.dugumler[a]
                     db = yeni_kopya if b == dugum_id else self.dugumler[b]
-                    asgari = abs(da.x - db.x) + abs(da.y - db.y) + abs(da.kat - db.kat) * 10
+                    fiziksel = abs(da.x - db.x) + abs(da.y - db.y)
+                    asgari = self._kenar_asgari_maliyeti(da, db)
+
                     mevcut_maliyet = self.maliyet_getir(a, b)
-                    if mevcut_maliyet is not None and mevcut_maliyet + 0.001 < asgari:
-                        raise ValueError(
-                            f"Düğüm güncellemesi ({dugum_id}) {a}->{b} kenarının A* alt sınırını ({asgari}) ihlal ediyor."
+                    yeni_mevcut = mevcut_maliyet
+                    if mevcut_maliyet is not None:
+                        yeni_mevcut = self._alt_sinirla_dogrula(
+                            mevcut_maliyet,
+                            asgari,
+                            f"Düğüm güncellemesi ({dugum_id}) {a}->{b} kenarının güncel maliyetinde A* alt sınırını ({asgari}) ihlal ediyor.",
                         )
+
+                    varsayilan_maliyet = detay.get("varsayilan_maliyet")
+                    yeni_varsayilan = varsayilan_maliyet
+                    if varsayilan_maliyet is not None:
+                        yeni_varsayilan = self._alt_sinirla_dogrula(
+                            varsayilan_maliyet,
+                            asgari,
+                            f"Düğüm güncellemesi ({dugum_id}) {a}->{b} kenarının varsayılan maliyetinde A* alt sınırını ({asgari}) ihlal ediyor.",
+                        )
+
+                    degisecek_kenarlar.append(
+                        (a, b, fiziksel, asgari, yeni_mevcut, yeni_varsayilan)
+                    )
+
+        varsayilan_detay = {
+            "blok": "A Blok",
+            "bolge": "genel",
+            "birim_tipi": "birim",
+            "aciklama": "",
+        }
+        mevcut_detay = (
+            self.dugum_detaylari.get(dugum_id, {})
+            if dugum_id in self.dugumler
+            else {}
+        )
+        guncel_detay = {
+            "blok": mevcut_detay.get("blok", varsayilan_detay["blok"]) if blok is _BELIRTILMEDI else blok,
+            "bolge": mevcut_detay.get("bolge", varsayilan_detay["bolge"]) if bolge is _BELIRTILMEDI else bolge,
+            "birim_tipi": mevcut_detay.get("birim_tipi", varsayilan_detay["birim_tipi"]) if birim_tipi is _BELIRTILMEDI else birim_tipi,
+            "aciklama": mevcut_detay.get("aciklama", varsayilan_detay["aciklama"]) if aciklama is _BELIRTILMEDI else aciklama,
+        }
 
         self.dugumler[dugum_id] = yeni_kopya
         # eski komsular silinmesin
         if dugum_id not in self.komsuluk:
             self.komsuluk[dugum_id] = []
 
-        self.dugum_detaylari[dugum_id] = {
-            "blok": blok,
-            "bolge": bolge,
-            "birim_tipi": birim_tipi,
-            "aciklama": aciklama,
-        }
+        self.dugum_detaylari[dugum_id] = guncel_detay
 
         # dugumun yeri degistiyse bagli kenarlarin mesafe hesabini da yeniliyoruz
-        for (a, b), detay in self.kenar_detaylari.items():
-            if a == dugum_id or b == dugum_id:
-                da = self.dugumler[a]
-                db = self.dugumler[b]
-                fiziksel = abs(da.x - db.x) + abs(da.y - db.y)
-                asgari = fiziksel + abs(da.kat - db.kat) * 10
-                mevcut_maliyet = self.maliyet_getir(a, b)
-                detay["fiziksel_mesafe"] = fiziksel
-                detay["asgari_maliyet"] = asgari
-                if mevcut_maliyet is not None:
-                    detay["ek_maliyet"] = round(mevcut_maliyet - fiziksel, 2)
+        for a, b, fiziksel, asgari, yeni_mevcut, yeni_varsayilan in degisecek_kenarlar:
+            detay = self.kenar_detaylari[(a, b)]
+            detay["fiziksel_mesafe"] = fiziksel
+            detay["asgari_maliyet"] = asgari
+            if yeni_varsayilan is not None:
+                detay["varsayilan_maliyet"] = yeni_varsayilan
+            if yeni_mevcut is not None:
+                for i, (komsu_id, _) in enumerate(self.komsuluk[a]):
+                    if komsu_id == b:
+                        self.komsuluk[a][i] = (b, yeni_mevcut)
+                        break
+                detay["ek_maliyet"] = round(yeni_mevcut - fiziksel, 2)
 
     @staticmethod
     def _sonlu_sayi_mi(deger):
@@ -479,15 +541,13 @@ class HastaneGrafi:
         dugum_v = self.dugumler[v]
         fiziksel_mesafe = abs(dugum_u.x - dugum_v.x) + abs(dugum_u.y - dugum_v.y)
 
-        # A* sezgiseli asilmasin diye alt sinir.
-        asgari_maliyet = (
-            abs(dugum_u.x - dugum_v.x)
-            + abs(dugum_u.y - dugum_v.y)
-            + abs(dugum_u.kat - dugum_v.kat) * 10
-        )
-        if asgari_maliyet_kontrolu and maliyet + 0.001 < asgari_maliyet:
-            raise ValueError(
-                f"Kenar maliyeti ({maliyet}) A* alt sınırından ({asgari_maliyet}) küçük olamaz: {u} -> {v}"
+        # A* sezgiseli asilmasin diye ortak alt sinir kurali; tolerans icindeyse alt sinira ceker.
+        asgari_maliyet = self._kenar_asgari_maliyeti(dugum_u, dugum_v)
+        if asgari_maliyet_kontrolu:
+            maliyet = self._alt_sinirla_dogrula(
+                maliyet,
+                asgari_maliyet,
+                f"Kenar maliyeti ({maliyet}) A* alt sınırından ({asgari_maliyet}) küçük olamaz: {u} -> {v}",
             )
         ek_maliyet = round(maliyet - fiziksel_mesafe, 2)
 
@@ -824,20 +884,15 @@ class HastaneGrafi:
         return len(ziyaret) == len(self.dugumler)
 
     def sezgisel_uygunluk_kontrolu(self, kat_carpani=10):
-        # A* dogru calissin diye h(n) gercek maliyeti gecemez, en hizli asansor kat 10
-        # kusurat yuvarlamasi icin 0.001 tolerans biraktim
+        # A* dogru calissin diye h(n) gercek maliyeti gecemez, kenar_ekle ile ayni alt sinir kurali kullanilir
         ihlaller = []
         for (u, v), _ in self.kenar_detaylari.items():
             maliyet = self.maliyet_getir(u, v)
             d1 = self.dugumler[u]
             d2 = self.dugumler[v]
+            en_az = self._kenar_asgari_maliyeti(d1, d2, kat_carpani=kat_carpani)
 
-            manhattan = abs(d1.x - d2.x) + abs(d1.y - d2.y)
-            oklid = math.sqrt((d1.x - d2.x) ** 2 + (d1.y - d2.y) ** 2)
-            kat_maliyeti = abs(d1.kat - d2.kat) * kat_carpani
-            en_az = max(manhattan, oklid) + kat_maliyeti
-
-            if maliyet + 0.001 < en_az:
+            if maliyet < en_az:
                 ihlaller.append(
                     f"{u}->{v}: maliyet ({maliyet}) < asgari ({en_az:.2f})"
                 )
@@ -852,7 +907,7 @@ class HastaneGrafi:
 
         kenar_listesi = self.tum_kenarlari_getir(sadece_sedye_uygun=False, steril_izin=True)
         sedye_uygun = sum(1 for k in kenar_listesi if k.get("sedye_uygun", True))
-        merdiven = len(kenar_listesi) - sedye_uygun
+        merdiven = sum(1 for k in kenar_listesi if k.get("gecis_tipi") == "personel_merdiveni")
 
         sezgisel_ok, _ = self.sezgisel_uygunluk_kontrolu()
         return {
