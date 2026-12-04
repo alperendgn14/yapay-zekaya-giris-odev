@@ -18,7 +18,8 @@ from models import (
 from modules.modul1_ajan import varsayilan_graf_olustur
 from modules.modul2_bilgisiz import bfs_ara, dfs_ara, ucs_ara
 from modules.modul2_bilgili import greedy_ara, a_star_ara
-from modules.modul3_minimax import kaynak_tahsis_et as minimax_kaynak_tahsis_et, birim_id_duzenle
+from modules.modul3_minimax import birim_id_duzenle
+from modules.modul3_alfabeta import kaynak_tahsis_et
 
 
 KISA_ADLAR = {
@@ -502,7 +503,6 @@ class HastaneArayuzu:
             try:
                 tam_sonuc = self.koordinator.vaka_analiz_et(hasta)
                 if isinstance(tam_sonuc, dict) and tam_sonuc.get("bulanik") is not None:
-                    tam_sonuc["alfabeta_aktif"] = True
                     return tam_sonuc
             except Exception:
                 pass
@@ -525,29 +525,12 @@ class HastaneArayuzu:
         except Exception:
             pass
 
-        alfabeta_aktif = False
-        kaynak = None
-        try:
-            from modules.modul3_alfabeta import kaynak_tahsis_et
-            kaynak = kaynak_tahsis_et(
-                self.hastane_durumu.kopyala(),
-                paket["bulanik"].aciliyet_puani,
-                paket["cikarim"].hedef_birim,
-            )
-            if kaynak is not None:
-                alfabeta_aktif = True
-        except Exception:
-            pass
-
-        if kaynak is None:
-            kaynak = minimax_kaynak_tahsis_et(
-                self.hastane_durumu.kopyala(),
-                paket["bulanik"].aciliyet_puani,
-                paket["cikarim"].hedef_birim,
-            )
-
+        kaynak = kaynak_tahsis_et(
+            self.hastane_durumu.kopyala(),
+            paket["bulanik"].aciliyet_puani,
+            paket["cikarim"].hedef_birim,
+        )
         paket["kaynak"] = kaynak
-        paket["alfabeta_aktif"] = alfabeta_aktif
 
         baslangic = hasta.bulundugu_konum
         hedef = kaynak.atanan_birim
@@ -567,7 +550,6 @@ class HastaneArayuzu:
         bulanik = paket["bulanik"]
         kaynak = paket["kaynak"]
         cikarim = paket["cikarim"]
-        alfabeta_aktif = paket.get("alfabeta_aktif", False)
 
         # 1. triyaj kartı
         puan = round(float(bulanik.aciliyet_puani), 1)
@@ -606,14 +588,10 @@ class HastaneArayuzu:
                     fg="#166534",
                 )
 
-        if alfabeta_aktif or kaynak.alfabeta_dugum_sayisi != kaynak.minimax_dugum_sayisi:
-            self.budama_etiketi.config(
-                text=f"Minimax: {kaynak.minimax_dugum_sayisi}  |  Alfa-Beta: {kaynak.alfabeta_dugum_sayisi}  (%{kaynak.budama_orani} tasarruf)"
-            )
-        else:
-            self.budama_etiketi.config(
-                text=f"Minimax İncelenen Düğüm: {kaynak.minimax_dugum_sayisi}  (Alfa-Beta bekleniyor)"
-            )
+        budanan = max(0, kaynak.minimax_dugum_sayisi - kaynak.alfabeta_dugum_sayisi)
+        self.budama_etiketi.config(
+            text=f"Minimax: {kaynak.minimax_dugum_sayisi} | Alfa-Beta: {kaynak.alfabeta_dugum_sayisi} ({budanan} budandı, %{kaynak.budama_orani})"
+        )
 
         # 3. ön tanı ve açıklama
         tanilar = ", ".join(cikarim.on_tanilar) if cikarim.on_tanilar else "Belirgin risk saptanmadı"
