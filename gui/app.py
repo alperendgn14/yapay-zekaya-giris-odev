@@ -14,11 +14,11 @@ from models import (
     HastaneDurumu,
     CikarimSonucu,
     BulanikSonuc,
-    KaynakKarari,
 )
 from modules.modul1_ajan import varsayilan_graf_olustur
 from modules.modul2_bilgisiz import bfs_ara, dfs_ara, ucs_ara
 from modules.modul2_bilgili import greedy_ara, a_star_ara
+from modules.modul3_minimax import kaynak_tahsis_et as minimax_kaynak_tahsis_et, birim_id_duzenle
 
 
 KISA_ADLAR = {
@@ -502,6 +502,7 @@ class HastaneArayuzu:
             try:
                 tam_sonuc = self.koordinator.vaka_analiz_et(hasta)
                 if isinstance(tam_sonuc, dict) and tam_sonuc.get("bulanik") is not None:
+                    tam_sonuc["alfabeta_aktif"] = True
                     return tam_sonuc
             except Exception:
                 pass
@@ -524,29 +525,49 @@ class HastaneArayuzu:
         except Exception:
             pass
 
+        alfabeta_aktif = False
+        kaynak = None
         try:
             from modules.modul3_alfabeta import kaynak_tahsis_et
-            sonuc = kaynak_tahsis_et(self.hastane_durumu, paket["bulanik"].aciliyet_puani, paket["cikarim"].hedef_birim)
-            if sonuc is not None:
-                paket["kaynak"] = sonuc
+            kaynak = kaynak_tahsis_et(
+                self.hastane_durumu.kopyala(),
+                paket["bulanik"].aciliyet_puani,
+                paket["cikarim"].hedef_birim,
+            )
+            if kaynak is not None:
+                alfabeta_aktif = True
         except Exception:
             pass
 
+        if kaynak is None:
+            kaynak = minimax_kaynak_tahsis_et(
+                self.hastane_durumu.kopyala(),
+                paket["bulanik"].aciliyet_puani,
+                paket["cikarim"].hedef_birim,
+            )
+
+        paket["kaynak"] = kaynak
+        paket["alfabeta_aktif"] = alfabeta_aktif
+
         baslangic = hasta.bulundugu_konum
-        hedef = paket["kaynak"].atanan_birim
-        paket["arama_sonuclari"] = [
-            bfs_ara(self.graf, baslangic, hedef),
-            dfs_ara(self.graf, baslangic, hedef),
-            ucs_ara(self.graf, baslangic, hedef),
-            greedy_ara(self.graf, baslangic, hedef),
-            a_star_ara(self.graf, baslangic, hedef),
-        ]
+        hedef = kaynak.atanan_birim
+        if hedef:
+            paket["arama_sonuclari"] = [
+                bfs_ara(self.graf, baslangic, hedef),
+                dfs_ara(self.graf, baslangic, hedef),
+                ucs_ara(self.graf, baslangic, hedef),
+                greedy_ara(self.graf, baslangic, hedef),
+                a_star_ara(self.graf, baslangic, hedef),
+            ]
+        else:
+            paket["arama_sonuclari"] = []
         return paket
 
     def _ekrani_guncelle(self, paket):
         bulanik = paket["bulanik"]
         kaynak = paket["kaynak"]
         cikarim = paket["cikarim"]
+        alfabeta_aktif = paket.get("alfabeta_aktif", False)
 
         # 1. triyaj kartı
         puan = round(float(bulanik.aciliyet_puani), 1)
@@ -563,18 +584,36 @@ class HastaneArayuzu:
         self.risk_etiketi.config(text=f"{risk.upper()} RİSK", bg=bg, fg=fg)
 
         # 2. kaynak kartı
-        hedef_dugum = self.graf.dugum_getir(kaynak.atanan_birim)
-        birim_adi = hedef_dugum.ad if hedef_dugum else kaynak.atanan_birim
-        self.birim_etiketi.config(text=birim_adi)
-
-        if kaynak.tahsis_edildi_mi:
-            self.tahsis_etiketi.config(text="Kaynak tahsisi onaylandı", fg="#166534")
+        if not kaynak.tahsis_edildi_mi or not kaynak.atanan_birim:
+            self.birim_etiketi.config(text="Tahsis Reddedildi (Beklemede)")
+            self.tahsis_etiketi.config(
+                text=f"Kapasite dolu — acilde bekletiliyor (Fayda: {kaynak.fayda_puani})",
+                fg="#991b1b",
+            )
         else:
-            self.tahsis_etiketi.config(text="Kapasite dolu — alternatif birime yönlendirildi", fg="#b45309")
+            hedef_dugum = self.graf.dugum_getir(kaynak.atanan_birim)
+            birim_adi = hedef_dugum.ad if hedef_dugum else kaynak.atanan_birim
+            self.birim_etiketi.config(text=birim_adi)
 
-        self.budama_etiketi.config(
-            text=f"Minimax: {kaynak.minimax_dugum_sayisi}  |  Alfa-Beta: {kaynak.alfabeta_dugum_sayisi}  (%{kaynak.budama_orani} tasarruf)"
-        )
+            if birim_id_duzenle(kaynak.atanan_birim) != birim_id_duzenle(cikarim.hedef_birim):
+                self.tahsis_etiketi.config(
+                    text=f"Alternatif birime yönlendirildi (Fayda: {kaynak.fayda_puani})",
+                    fg="#b45309",
+                )
+            else:
+                self.tahsis_etiketi.config(
+                    text=f"Kaynak tahsisi onaylandı (Fayda: {kaynak.fayda_puani})",
+                    fg="#166534",
+                )
+
+        if alfabeta_aktif or kaynak.alfabeta_dugum_sayisi != kaynak.minimax_dugum_sayisi:
+            self.budama_etiketi.config(
+                text=f"Minimax: {kaynak.minimax_dugum_sayisi}  |  Alfa-Beta: {kaynak.alfabeta_dugum_sayisi}  (%{kaynak.budama_orani} tasarruf)"
+            )
+        else:
+            self.budama_etiketi.config(
+                text=f"Minimax İncelenen Düğüm: {kaynak.minimax_dugum_sayisi}  (Alfa-Beta bekleniyor)"
+            )
 
         # 3. ön tanı ve açıklama
         tanilar = ", ".join(cikarim.on_tanilar) if cikarim.on_tanilar else "Belirgin risk saptanmadı"
@@ -590,8 +629,20 @@ class HastaneArayuzu:
         for s in self.arama_tablosu.get_children():
             self.arama_tablosu.delete(s)
 
+        arama_listesi = paket["arama_sonuclari"] or []
+        if not arama_listesi:
+            self.secili_rota = []
+            self.arama_tablosu.insert(
+                "",
+                tk.END,
+                values=("-", "-", "-", "-", "Kapasite yetersiz olduğu için sevk rotası oluşturulmadı"),
+            )
+            self.harita_ust_yazi.config(text="Kapasite yetersizliği nedeniyle aktif sevk rotası oluşturulmadı.")
+            self._haritayi_ciz()
+            return
+
         secilecek = None
-        for i, s in enumerate(paket["arama_sonuclari"] or []):
+        for i, s in enumerate(arama_listesi):
             if s is None:
                 continue
             rota_okunur = " -> ".join(KISA_ADLAR.get(d, d) for d in (s.rota or [])) or "Rota bulunamadı"
@@ -721,14 +772,10 @@ class HastaneArayuzu:
             risk, tani, hedef = "Düşük", "Ayaktan Poliklinik Muayenesi", "YESIL_ALAN"
             izler = ["Vital bulgular dengeli olduğu için yeşil poliklinik alanına yönlendirildi."]
 
-        onay = not (hedef == "KARDIYOLOJI_YBU" and self.hastane_durumu.bos_ybu_yatagi <= 0)
-        atanan = hedef if onay else "KIRMIZI_ALAN"
-
-        kaynak = KaynakKarari(onay, atanan, round(puan * 1.2, 1), 156, 54)
         bulanik = BulanikSonuc(round(puan, 1), risk, {})
         cikarim = CikarimSonucu([tani], hedef, izler)
 
-        return {"hasta": hasta, "cikarim": cikarim, "bulanik": bulanik, "kaynak": kaynak, "arama_sonuclari": []}
+        return {"hasta": hasta, "cikarim": cikarim, "bulanik": bulanik}
 
     def _varsayilan_vakalar(self):
         return [
