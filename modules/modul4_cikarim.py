@@ -46,7 +46,7 @@ def cikarim_yap(hasta):
         if not uygun_kurallar:
             break
 
-        # Yeni sonuçlar eklenir; bu sonuçları kullanan kurallar sonraki turda çalışır.
+        # Yeni sonuçlar eklenir, bu sonuçları kullanan kurallar sonraki turda çalışır.
         for kural in uygun_kurallar:
             calisan_kurallar.add(kural["id"])
             olgular.add(kural["sonuc"])
