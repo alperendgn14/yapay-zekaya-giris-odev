@@ -41,6 +41,13 @@ def girdileri_bulaniklastir(hasta):
         "kritik": yamuk_uyelik(hasta.buyuk_tansiyon, 165, 185, 260, 260),
     }
 
+    kucuk_tansiyon = {
+        "dusuk": yamuk_uyelik(hasta.kucuk_tansiyon, 20, 20, 55, 65),
+        "normal": ucgen_uyelik(hasta.kucuk_tansiyon, 60, 75, 88),
+        "yuksek": ucgen_uyelik(hasta.kucuk_tansiyon, 85, 95, 110),
+        "kritik": yamuk_uyelik(hasta.kucuk_tansiyon, 105, 115, 160, 160),
+    }
+
     agri = {
         "hafif": yamuk_uyelik(hasta.agri_seviyesi, 0, 0, 2, 4),
         "orta": ucgen_uyelik(hasta.agri_seviyesi, 3, 5, 7),
@@ -51,14 +58,16 @@ def girdileri_bulaniklastir(hasta):
         "ates": ates,
         "nabiz": nabiz,
         "tansiyon": tansiyon,
+        "kucuk_tansiyon": kucuk_tansiyon,
         "agri": agri,
     }
 
 
-def mamdani_cikarim(uyelikler, gogus_agrisi):
+def mamdani_cikarim(uyelikler, gogus_agrisi, yas=35):
     ates = uyelikler["ates"]
     nabiz = uyelikler["nabiz"]
     tansiyon = uyelikler["tansiyon"]
+    kucuk_tansiyon = uyelikler["kucuk_tansiyon"]
     agri = uyelikler["agri"]
 
     cikti = {
@@ -68,29 +77,24 @@ def mamdani_cikarim(uyelikler, gogus_agrisi):
         "kritik": [],
     }
 
-    # Bulgular normal ve ağrı hafifse düşük risk
     cikti["dusuk"].append(min(ates["normal"], nabiz["normal"], tansiyon["normal"], agri["hafif"]))
-
-    # Ateş yüksek veya ağrı ortaysa orta risk
     cikti["orta"].append(max(ates["yuksek"], agri["orta"]))
 
-    # Nabız ve tansiyon yüksekse yüksek risk
     cikti["yuksek"].append(min(nabiz["yuksek"], tansiyon["yuksek"]))
-
-    # Ağrı şiddetliyse yüksek risk
     cikti["yuksek"].append(agri["siddetli"])
-
-    # Ateş ve nabız birlikte yüksekse yüksek risk
     cikti["yuksek"].append(min(ates["yuksek"], nabiz["yuksek"]))
+    cikti["yuksek"].append(kucuk_tansiyon["yuksek"])
 
-    # Herhangi bir vital bulgu kritik seviyede veya çok düşükse kritik risk
-    cikti["kritik"].append(max(ates["kritik"], nabiz["kritik"], tansiyon["kritik"]))
-    cikti["kritik"].append(max(tansiyon["dusuk"], nabiz["dusuk"]))
+    cikti["kritik"].append(max(ates["kritik"], nabiz["kritik"], tansiyon["kritik"], kucuk_tansiyon["kritik"]))
+    cikti["kritik"].append(max(tansiyon["dusuk"], kucuk_tansiyon["dusuk"], nabiz["dusuk"]))
 
-    # Göğüs ağrısı eşlik eden yüksek nabız/ağrı durumu
     if gogus_agrisi:
         cikti["kritik"].append(max(nabiz["yuksek"], nabiz["kritik"], agri["orta"], agri["siddetli"]))
         cikti["yuksek"].append(0.5)
+
+    # 65 yaş üstü hastalarda yüksek bulguların risk ağırlığını artır
+    if yas >= 65 and (ates["yuksek"] > 0.4 or tansiyon["yuksek"] > 0.4):
+        cikti["yuksek"].append(0.75)
 
     return {k: (max(v) if v else 0.0) for k, v in cikti.items()}
 
@@ -141,7 +145,7 @@ def risk_seviyesi_bul(puan):
 
 def bulanik_triyaj_hesapla(hasta: Hasta) -> BulanikSonuc:
     uyelik_degerleri = girdileri_bulaniklastir(hasta)
-    aktivasyonlar = mamdani_cikarim(uyelik_degerleri, hasta.gogus_agrisi)
+    aktivasyonlar = mamdani_cikarim(uyelik_degerleri, hasta.gogus_agrisi, hasta.yas)
     aciliyet_puani = centroid_hesapla(aktivasyonlar)
     risk_seviyesi = risk_seviyesi_bul(aciliyet_puani)
 
