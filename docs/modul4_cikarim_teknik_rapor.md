@@ -2,7 +2,8 @@
 
 Ders: ISE 315 - Yapay Zekaya Giriş  
 Konu: Akıllı Hastane ve Otonom Acil Müdahale Sistemi (Modül 4: Kural Tabanlı Çıkarım Motoru)  
-Hazırlayan: Agah Faruk Küçük (8. Üye - Çıkarım Motoru)  
+Hazırlayan: Agah Faruk Küçük (8. Üye - Çıkarım Motoru ve Açıklama Modülü Sorumlusu)  
+Öğrenci No: B241200004
 Kod: [modules/modul4_cikarim.py](../modules/modul4_cikarim.py)  
 Kural ve Olgu Tabanı: [modules/modul4_kurallar.py](../modules/modul4_kurallar.py)  
 Ortak Modül Entegrasyonu: [ortak.py](../ortak.py)
