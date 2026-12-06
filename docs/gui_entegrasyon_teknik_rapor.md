@@ -77,16 +77,15 @@ Modüller arası entegrasyonda çalışma zamanı hatalarını önlemek için a�
 
 ## 2. Uçtan Uca Entegrasyon ve Kıyaslama Senaryoları Test Sonuçları
 
-### 2.1. Farklı Klinik Profillerde 5 Modül Uçtan Uca Test Özeti
+### 2.1. Ortak Test Senaryolarında (`test_senaryolari.py`) 5 Modül Uçtan Uca Test Özeti
 
-Varsayılan hastane kapasitesinde (`Boş YBÜ: 1`, `Boş Ameliyathane: 1`, `Cerrahi Ekip: 2`, `Planlı Ameliyat: 3`) dört farklı klinik senaryo `SistemOrtak` üzerinden uçtan uca koşturulmuş ve aşağıdaki sonuçlar elde edilmiştir:
+Varsayılan hastane kapasitesinde (`Boş YBÜ: 1`, `Boş Ameliyathane: 1`, `Cerrahi Ekip: 2`, `Planlı Ameliyat: 3`) ortak `test_senaryolari.py` içerisindeki üç referans vaka `SistemOrtak` üzerinden uçtan uca koşturulmuş ve aşağıdaki sonuçlar elde edilmiştir:
 
 | Vaka | Klinik Bulgular Özeti | Modül 5: Aciliyet & Risk | Modül 4: Ana Ön Tanı & Hedef | Modül 3: MM $\to$ AB Düğüm (Tasarruf) | Modül 2: Optimal A\* Maliyeti |
 | :--- | :--- | :---: | :--- | :---: | :---: |
-| **Deniz Arslan (58Y)** | Göğüs ağrısı, Troponin `0.84`, Nabız `132`, KB `165/100` | `74.71` (*Yüksek*) | Akut Koroner Sendrom $\to$ `KARDIYOLOJI_YBU` | `45 -> 21` (**%53.33**) | `111.0` |
-| **Mert Çelik (34Y)** | Ağrı `9`, Nabız `126`, Hipotansiyon `84/54` | `81.21` (*Kritik*) | İç Kanama Şüphesi $\to$ `AMELIYATHANE_1` | `45 -> 21` (**%53.33**) | `134.0` |
-| **Ece Yıldız (44Y)** | Ateş `39.1°C`, Nabız `114`, WBC `15400` | `59.24` (*Yüksek*) | SIRS / Sistemik Enfeksiyon $\to$ `DAHILIYE_SERVISI` | `73 -> 36` (**%50.68**) | `132.0` |
-| **Burak Güneş (23Y)** | Ateş `36.6°C`, Nabız `74`, KB `116/74`, Ağrı `2` | `14.99` (*Düşük*) | Ayaktan Poliklinik Muayenesi $\to$ `YESIL_ALAN` | `49 -> 30` (**%38.78**) | `32.0` |
+| **H-001 — Ali Veli (64Y)** | Göğüs ağrısı, Ateş `39.1°C`, Nabız `132`, KB `165/100`, Troponin `0.8` | `74.71` (*Yüksek*) | Akut Koroner Sendrom $\to$ `KARDIYOLOJI_YBU` | `45 -> 21` (**%53.33**) | `111.0` |
+| **H-002 — Ayşe Demir (42Y)** | Ateş `38.0°C`, Nabız `104`, Ağrı `5`, WBC `11400` | `55.46` (*Yüksek*) | SIRS / Sistemik Enfeksiyon $\to$ `DAHILIYE_SERVISI` | `73 -> 36` (**%50.68**) | `132.0` |
+| **H-003 — Mehmet Kaya (24Y)** | Ateş `36.8°C`, Nabız `76`, KB `115/75`, Ağrı `2`, WBC `7200` | `14.34` (*Düşük*) | Ayaktan Poliklinik Muayenesi $\to$ `YESIL_ALAN` | `49 -> 30` (**%38.78**) | `32.0` |
 
 ### 2.2. Arama Algoritmaları Karşılaştırma Tablosu Örneği (`ACIL_GIRIS -> KARDIYOLOJI_YBU`)
 
