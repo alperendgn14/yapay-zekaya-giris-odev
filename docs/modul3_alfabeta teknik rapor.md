@@ -29,7 +29,7 @@ hem standart Minimax hem de Alfa-Beta düğüm sayılarını hesaplayarak budama
 
 Oyun ağacında derinlik sınırına ($d=0$) veya kaynakların tamamen tükendiği yaprak düğümlere (`oyun_bitti_mi() == True`) ulaşıldığında mevcut hastane durumunun sıfır toplamlı klinik fayda skorunu hesaplamak için 4 bileşenli sezgisel (heuristic) değerlendirme fonksiyonu tasarlanmıştır:
 
-$$\text{Eval}(s) = S_{\text{tahsis}}(s) - C_{\text{planlı}}(s) + R_{\text{rezerv}}(s)$$
+$$\text{Eval}(s) = S_{\text{tahsis}}(s) - C_{\text{alternatif}}(s) - C_{\text{planlı}}(s) + R_{\text{rezerv}}(s)$$
 
 1. **Acil Vaka Öncelik Katsayısı ve Tahsis Puanı ($S_{\text{tahsis}}$):** Hastanın `0-100` arası bulanık aciliyet puanına göre klinik risk ağırlığı ($w = 2.0$ için $\ge 80$, $w = 1.4$ için $\ge 55$, $w = 1.0$ için $\ge 30$, $w = 0.6$ için $< 30$) atanır. 
 Vaka doğrudan hedef birime yerleştirilirse $+(\text{aciliyet} \times w)$ puan eklenir; yedek/alternatif birime yönlendirilirse birim transfer ve uyum maliyeti olarak `-12.0` puan düşülür. Tahsis reddedilirse aciliyetle orantılı $-(\text{aciliyet} \times w \times 1.35)$ ceza uygulanır.
