@@ -1,4 +1,4 @@
-# Modül 3 - Teknik Rapor
+# Modül 3 - minimax_teknik_rapor
 
 Ders: ISE 315 - Yapay Zekaya Giriş  
 Konu: Akıllı Hastane ve Otonom Acil Müdahale Sistemi (Modül 3: Kritik Kaynak Dağıtımı ve Minimax Algoritması)  
