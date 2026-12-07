@@ -9,18 +9,14 @@ UST_DIZIN = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if UST_DIZIN not in sys.path:
     sys.path.insert(0, UST_DIZIN)
 
-from models import (
-    Hasta,
-    HastaneDurumu,
-    CikarimSonucu,
-    BulanikSonuc,
-)
+from models import Hasta
+from ortak import SistemOrtak
+from test_senaryolari import ornek_hastane_durumu_getir, test_vakalarini_getir
 from modules.modul1_ajan import varsayilan_graf_olustur
-from modules.modul2_bilgisiz import bfs_ara, dfs_ara, ucs_ara
-from modules.modul2_bilgili import greedy_ara, a_star_ara
 from modules.modul3_minimax import birim_id_duzenle
-from modules.modul3_alfabeta import kaynak_tahsis_et
-from modules.modul4_kurallar import olgulari_cikar, kurallari_getir, cakisma_coz
+from modules.modul4_kurallar import kurallari_getir
+
+TANI_ONCELIKLERI = {k["tani"]: k["oncelik"] for k in kurallari_getir() if k.get("tani")}
 
 
 KISA_ADLAR = {
@@ -69,7 +65,7 @@ class HastaneArayuzu:
     def __init__(self, pencere, koordinator=None, test_vakalari=None):
         self.pencere = pencere
         self.koordinator = koordinator
-        self.test_vakalari = test_vakalari if test_vakalari is not None else self._varsayilan_vakalar()
+        self.test_vakalari = test_vakalari if test_vakalari is not None else test_vakalarini_getir()
 
         if self.koordinator is not None and getattr(self.koordinator, "graf", None) is not None:
             self.graf = self.koordinator.graf
@@ -77,11 +73,15 @@ class HastaneArayuzu:
             self.graf = varsayilan_graf_olustur()
 
         if self.koordinator is not None and getattr(self.koordinator, "durum", None) is not None:
-            self.hastane_durumu = self.koordinator.durum
+            self.hastane_durumu = self.koordinator.durum.kopyala()
         else:
-            self.hastane_durumu = HastaneDurumu(1, 1, 2, 3)
+            self.hastane_durumu = ornek_hastane_durumu_getir()
 
-        self.aktif_hasta_id = "H-101"
+        if self.koordinator is None:
+            self.koordinator = SistemOrtak(self.graf, self.hastane_durumu.kopyala())
+
+        self.aktif_hasta_id = "H-001"
+        self.aktif_tahliller = {}
         self.son_paket = None
         self.secili_rota = []
 
@@ -188,7 +188,7 @@ class HastaneArayuzu:
 
         tk.Label(secim_kutu, text="Örnek Vaka Seçimi", bg=self.SOL_KUTU, fg="#38bdf8", font=("Segoe UI", 8, "bold")).pack(anchor="w", pady=(0, 4))
 
-        isimler = [f"{v.ad_soyad} ({v.yas} Yaş)" for v in self.test_vakalari]
+        isimler = [f"{v.hasta_id} - {v.ad_soyad} ({v.yas} Yaş)" for v in self.test_vakalari]
         self.vaka_secici = ttk.Combobox(secim_kutu, values=isimler, state="readonly", font=("Segoe UI", 9))
         self.vaka_secici.pack(fill=tk.X)
         self.vaka_secici.bind("<<ComboboxSelected>>", lambda _e: self._vaka_degisti())
@@ -358,8 +358,11 @@ class HastaneArayuzu:
         self.tani_etiketi = tk.Label(k3, text="-", bg=self.KART_BG, fg="#0f766e", font=("Segoe UI", 10, "bold"), wraplength=420, justify=tk.LEFT)
         self.tani_etiketi.pack(anchor="w", pady=(0, 4))
 
+        aciklama_cerceve = tk.Frame(k3, bg="#f8fafc")
+        aciklama_cerceve.pack(fill=tk.BOTH, expand=True)
+
         self.aciklama_kutusu = tk.Text(
-            k3,
+            aciklama_cerceve,
             height=3,
             bg="#f8fafc",
             fg="#334155",
@@ -370,7 +373,10 @@ class HastaneArayuzu:
             wrap=tk.WORD,
             state=tk.DISABLED,
         )
-        self.aciklama_kutusu.pack(fill=tk.BOTH, expand=True)
+        aciklama_kaydirma = ttk.Scrollbar(aciklama_cerceve, orient=tk.VERTICAL, command=self.aciklama_kutusu.yview)
+        self.aciklama_kutusu.configure(yscrollcommand=aciklama_kaydirma.set)
+        self.aciklama_kutusu.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        aciklama_kaydirma.pack(side=tk.RIGHT, fill=tk.Y)
 
         # altta 2 ferah sekme: 1) Rota Karşılaştırması  2) Hastane Haritası
         self.sekmeler = ttk.Notebook(self.sag_panel)
@@ -436,7 +442,8 @@ class HastaneArayuzu:
         self.alanlar["agri_seviyesi"].set(str(vaka.agri_seviyesi))
 
         tahlil = vaka.tahlil_sonuclari if isinstance(vaka.tahlil_sonuclari, dict) else {}
-        self.alanlar["troponin"].set(str(tahlil.get("troponin", 0.02)))
+        self.aktif_tahliller = dict(tahlil)
+        self.alanlar["troponin"].set(str(tahlil.get("troponin", "normal")))
         self.alanlar["wbc"].set(str(tahlil.get("wbc", 7500)))
         self.gogus_agrisi_var.set(bool(vaka.gogus_agrisi))
 
@@ -488,6 +495,10 @@ class HastaneArayuzu:
         if self.koordinator is not None:
             self.koordinator.durum = self.hastane_durumu
 
+        guncel_tahliller = dict(self.aktif_tahliller)
+        guncel_tahliller["troponin"] = trop_deger
+        guncel_tahliller["wbc"] = wbc_deger
+
         return Hasta(
             hasta_id=self.aktif_hasta_id,
             ad_soyad=self.alanlar["ad_soyad"].get().strip() or "Hasta",
@@ -498,7 +509,7 @@ class HastaneArayuzu:
             kucuk_tansiyon=k_tan,
             agri_seviyesi=max(0.0, min(10.0, agri)),
             gogus_agrisi=bool(self.gogus_agrisi_var.get()),
-            tahlil_sonuclari={"troponin": trop_deger, "wbc": wbc_deger},
+            tahlil_sonuclari=guncel_tahliller,
             bulundugu_konum=self.konum_var.get() or "ACIL_GIRIS",
         )
 
@@ -510,53 +521,9 @@ class HastaneArayuzu:
         self._ekrani_guncelle(self.son_paket)
 
     def _sonuc_hesapla(self, hasta):
-        """hazır olan modülleri gerçek çalıştırır, henüz boş olan modüller için yedek hesap kullanır."""
-        if self.koordinator is not None:
-            try:
-                tam_sonuc = self.koordinator.vaka_analiz_et(hasta)
-                if isinstance(tam_sonuc, dict) and tam_sonuc.get("bulanik") is not None:
-                    return tam_sonuc
-            except Exception:
-                pass
-
-        paket = self._yedek_hesapla(hasta)
-
-        try:
-            from modules.modul4_cikarim import cikarim_yap
-            sonuc = cikarim_yap(hasta)
-            if sonuc is not None:
-                paket["cikarim"] = sonuc
-        except Exception:
-            pass
-
-        try:
-            from modules.modul5_fuzzy import bulanik_triyaj_hesapla
-            sonuc = bulanik_triyaj_hesapla(hasta)
-            if sonuc is not None:
-                paket["bulanik"] = sonuc
-        except Exception:
-            pass
-
-        kaynak = kaynak_tahsis_et(
-            self.hastane_durumu.kopyala(),
-            paket["bulanik"].aciliyet_puani,
-            paket["cikarim"].hedef_birim,
-        )
-        paket["kaynak"] = kaynak
-
-        baslangic = hasta.bulundugu_konum
-        hedef = kaynak.atanan_birim
-        if hedef:
-            paket["arama_sonuclari"] = [
-                bfs_ara(self.graf, baslangic, hedef),
-                dfs_ara(self.graf, baslangic, hedef),
-                ucs_ara(self.graf, baslangic, hedef),
-                greedy_ara(self.graf, baslangic, hedef),
-                a_star_ara(self.graf, baslangic, hedef),
-            ]
-        else:
-            paket["arama_sonuclari"] = []
-        return paket
+        """ortak sistem orkestratörü üzerinden 5 yapay zeka modülünü uçtan uca çalıştırır."""
+        self.koordinator.durum = self.hastane_durumu.kopyala()
+        return self.koordinator.vaka_analiz_et(hasta)
 
     def _ekrani_guncelle(self, paket):
         bulanik = paket["bulanik"]
@@ -606,8 +573,13 @@ class HastaneArayuzu:
         )
 
         # 3. ön tanı ve açıklama
-        tanilar = ", ".join(cikarim.on_tanilar) if cikarim.on_tanilar else "Belirgin risk saptanmadı"
-        self.tani_etiketi.config(text=tanilar)
+        if cikarim.on_tanilar:
+            ana_tani = max(cikarim.on_tanilar, key=lambda t: TANI_ONCELIKLERI.get(t, -1))
+            ek_sayisi = len(cikarim.on_tanilar) - 1
+            tani_metni = f"{ana_tani} (+{ek_sayisi} ek bulgu)" if ek_sayisi > 0 else ana_tani
+        else:
+            tani_metni = "Belirgin risk saptanmadı"
+        self.tani_etiketi.config(text=tani_metni)
 
         self.aciklama_kutusu.config(state=tk.NORMAL)
         self.aciklama_kutusu.delete("1.0", tk.END)
@@ -620,7 +592,7 @@ class HastaneArayuzu:
             self.arama_tablosu.delete(s)
 
         arama_listesi = paket["arama_sonuclari"] or []
-        if not arama_listesi:
+        if not arama_listesi or not kaynak.tahsis_edildi_mi or not kaynak.atanan_birim:
             self.secili_rota = []
             self.arama_tablosu.insert(
                 "",
@@ -735,66 +707,6 @@ class HastaneArayuzu:
             if d_id in aktif_kume:
                 ad = KISA_ADLAR.get(d_id, d.ad)
                 tuval.create_text(x, y + 16, text=ad, fill="#0f172a", font=("Segoe UI", 8, "bold"))
-
-    def _yedek_hesapla(self, hasta):
-        """modül 4 çıkarım ve modül 5 bulanık motorları tamamlanana kadar modül 4 bilgi tabanıyla ön hesap yapar."""
-        olgular = olgulari_cikar(hasta)
-        kurallar = kurallari_getir()
-        tetiklenen = []
-        kullanilan = set()
-
-        degisti = True
-        while degisti:
-            degisti = False
-            for kural in kurallar:
-                if kural["id"] in kullanilan:
-                    continue
-                if all(kosul in olgular for kosul in kural["kosullar"]):
-                    kullanilan.add(kural["id"])
-                    tetiklenen.append(kural)
-                    if kural["sonuc"] not in olgular:
-                        olgular.add(kural["sonuc"])
-                        degisti = True
-
-        kazanan = cakisma_coz(tetiklenen)
-        if kazanan is not None:
-            tanilar = [kazanan["tani"]]
-            hedef = kazanan["hedef_birim"]
-            izler = [
-                f"[{k['id']}] {k['aciklama']}"
-                for k in tetiklenen
-                if k["hedef_birim"] is None or k["id"] == kazanan["id"]
-            ]
-        else:
-            tanilar = ["Ayaktan Poliklinik Muayenesi"]
-            hedef = "YESIL_ALAN"
-            izler = ["Vital bulgular normal aralıkta olduğu için yeşil alana yönlendirildi."]
-
-        puan = min(100.0, max(12.0, (hasta.ates - 36.5) * 11 + abs(hasta.nabiz - 75) * 0.45 + hasta.agri_seviyesi * 3.8))
-        if "akut_koroner_sendrom" in olgular or "hipotansiyon" in olgular:
-            puan = max(puan, 88.5)
-            risk = "Kritik"
-        elif puan >= 72:
-            risk = "Kritik"
-        elif puan >= 40 or hedef != "YESIL_ALAN":
-            risk = "Orta"
-        else:
-            risk = "Düşük"
-
-        return {
-            "hasta": hasta,
-            "cikarim": CikarimSonucu(tanilar, hedef, izler),
-            "bulanik": BulanikSonuc(round(puan, 1), risk, {}),
-        }
-
-    def _varsayilan_vakalar(self):
-        return [
-            Hasta("H-101", "Deniz Arslan", 58, 37.5, 132, 165, 100, 9, True, {"troponin": 0.84, "wbc": 8200}, "ACIL_GIRIS"),
-            Hasta("H-102", "Mert Çelik", 34, 36.9, 126, 84, 54, 9, False, {"troponin": 0.02, "wbc": 9600}, "ACIL_GIRIS"),
-            Hasta("H-103", "Ece Yıldız", 44, 39.1, 114, 124, 78, 5, False, {"troponin": 0.02, "wbc": 15400}, "ACIL_GIRIS"),
-            Hasta("H-104", "Burak Güneş", 23, 36.6, 74, 116, 74, 2, False, {"troponin": 0.01, "wbc": 7100}, "ACIL_GIRIS"),
-        ]
-
 
 def arayuzu_baslat(koordinator=None, test_vakalari=None):
     pencere = tk.Tk()
