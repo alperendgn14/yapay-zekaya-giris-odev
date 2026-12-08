@@ -79,13 +79,15 @@ Modüller arası entegrasyonda çalışma zamanı hatalarını önlemek için a�
 
 ### 2.1. Ortak Test Senaryolarında (`test_senaryolari.py`) 5 Modül Uçtan Uca Test Özeti
 
-Varsayılan hastane kapasitesinde (`Boş YBÜ: 1`, `Boş Ameliyathane: 1`, `Cerrahi Ekip: 2`, `Planlı Ameliyat: 3`) ortak `test_senaryolari.py` içerisindeki üç referans vaka `SistemOrtak` üzerinden uçtan uca koşturulmuş ve aşağıdaki sonuçlar elde edilmiştir:
+Varsayılan hastane kapasitesinde (`Boş YBÜ: 1`, `Boş Ameliyathane: 1`, `Cerrahi Ekip: 2`, `Planlı Ameliyat: 3`) ortak `test_senaryolari.py` içerisindeki üç referans vaka `SistemOrtak` üzerinden uçtan uca koşturulmuş ve aşağıdaki güncel sonuçlar doğrulanmıştır:
 
-| Vaka | Klinik Bulgular Özeti | Modül 5: Aciliyet & Risk | Modül 4: Ana Ön Tanı & Hedef | Modül 3: MM $\to$ AB Düğüm (Tasarruf) | Modül 2: Optimal A\* Maliyeti |
+| Vaka | Klinik Bulgular Özeti | Modül 5: Aciliyet & Risk | Modül 4: Ana Ön Tanı & Hedef | Modül 3: Fayda, MM $\to$ AB (Tasarruf) | Modül 2: Optimal A\* Maliyeti |
 | :--- | :--- | :---: | :--- | :---: | :---: |
-| **H-001 — Ali Veli (64Y)** | Göğüs ağrısı, Ateş `39.1°C`, Nabız `132`, KB `165/100`, Troponin `0.8` | `74.71` (*Yüksek*) | Akut Koroner Sendrom $\to$ `KARDIYOLOJI_YBU` | `45 -> 21` (**%53.33**) | `111.0` |
-| **H-002 — Ayşe Demir (42Y)** | Ateş `38.0°C`, Nabız `104`, Ağrı `5`, WBC `11400` | `55.46` (*Yüksek*) | SIRS / Sistemik Enfeksiyon $\to$ `DAHILIYE_SERVISI` | `73 -> 36` (**%50.68**) | `132.0` |
-| **H-003 — Mehmet Kaya (24Y)** | Ateş `36.8°C`, Nabız `76`, KB `115/75`, Ağrı `2`, WBC `7200` | `14.34` (*Düşük*) | Ayaktan Poliklinik Muayenesi $\to$ `YESIL_ALAN` | `49 -> 30` (**%38.78**) | `32.0` |
+| **H-001 — Ali Veli (64Y)** | Göğüs ağrısı, Ateş `39.1°C`, Nabız `132`, KB `165/100`, Troponin `0.8`, CK-MB `12` | `87.73` (*Kritik*) | Akut Koroner Sendrom $\to$ `KARDIYOLOJI_YBU` | `159.46`, `35 -> 14` (**%60.00**) | `111.0` |
+| **H-002 — Ayşe Demir (42Y)** | Ateş `38.0°C`, Nabız `104`, KB `135/85`, Ağrı `5`, WBC `11400` | `53.47` (*Orta*) | SIRS / Sistemik Enfeksiyon $\to$ `DAHILIYE_SERVISI` | `77.47`, `49 -> 20` (**%59.18**) | `132.0` |
+| **H-003 — Mehmet Kaya (24Y)** | Ateş `36.8°C`, Nabız `76`, KB `115/75`, Ağrı `2`, WBC `7200` | `14.08` (*Düşük*) | Ayaktan Poliklinik Muayenesi $\to$ `YESIL_ALAN` | `32.45`, `49 -> 20` (**%59.18**) | `32.0` |
+
+*(Not: `python test_senaryolari.py` üzerinden tek `SistemOrtak` örneğinde ardışık çalıştırıldığında `H-001` tek boş YBÜ yatağını tükettiği için `H-002` ve `H-003` vakalarında oyun ağacı `21 -> 12` düğüme daralarak **%42.86** budama tasarrufu üretmektedir.)*
 
 ### 2.2. Arama Algoritmaları Karşılaştırma Tablosu Örneği (`ACIL_GIRIS -> KARDIYOLOJI_YBU`)
 
