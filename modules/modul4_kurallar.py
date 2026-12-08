@@ -1,12 +1,11 @@
 # said'in kısmı - modül 4 mantıksal bilgi tabanı
 # 1) hastanın ham değerlerinden tıbbi olguları (facts) çıkarır
-# 2) 20 adet if-then kuralını tutar (kurallari_getir)
+# 2) 22 adet if-then kuralını tutar (kurallari_getir)
 # 3) aynı anda tetiklenen kurallar için çakışma çözümünü yapar (cakisma_coz)
 
 
 # eşik değerleri
 ATES_ESIGI = 38.0             # derece, ateş var
-YUKSEK_ATES_ESIGI = 39.0      # derece, yüksek ateş
 TASIKARDI_ESIGI = 100         # atım/dk üstü taşikardi
 BRADIKARDI_ESIGI = 50         # atım/dk altı bradikardi
 HIPERTANSIYON_BUYUK = 140     # mmHg
@@ -26,21 +25,19 @@ WBC_ESIGI = 11000             # lökosit /mm3
 # böylece her hasta mutlaka bir birime gider.
 BELIRTI_OLGULARI = [
     "ates_var", "nabiz_anormal", "hipertansiyon", "hipotansiyon",
-    "siddetli_agri", "orta_agri", "gogus_agrisi",
+    "siddetli_agri", "orta_agri", "gogus_agrisi", "anormal_tahlil",
 ]
 
 
 def olgulari_cikar(hasta):
     """hasta nesnesindeki ham ölçümleri sembolik olgulara çevirir.
-    ör: ates = 39.1  ->  "ates_var", "yuksek_ates"
+    ör: ates = 39.1  ->  "ates_var"
     """
     olgular = set()
 
     # ateş
     if hasta.ates >= ATES_ESIGI:
         olgular.add("ates_var")
-    if hasta.ates >= YUKSEK_ATES_ESIGI:
-        olgular.add("yuksek_ates")
 
     # nabız
     if hasta.nabiz > TASIKARDI_ESIGI:
@@ -72,21 +69,25 @@ def olgulari_cikar(hasta):
         olgular.add("ileri_yas")
 
     # tahliller (troponin bazen "normal" yazı olarak geliyor, o yüzden sayı mı diye bakıyorum)
+    # isinstance yerine type kullandım çünkü isinstance True/False değerini de sayı kabul ediyor
     tahlil = hasta.tahlil_sonuclari
     if not isinstance(tahlil, dict):
         tahlil = {}
 
     troponin = tahlil.get("troponin")
-    if isinstance(troponin, (int, float)) and troponin >= TROPONIN_ESIGI:
+    if type(troponin) in (int, float) and troponin >= TROPONIN_ESIGI:
         olgular.add("troponin_yuksek")
+        olgular.add("anormal_tahlil")
 
     ckmb = tahlil.get("ckmb")
-    if isinstance(ckmb, (int, float)) and ckmb > CKMB_ESIGI:
+    if type(ckmb) in (int, float) and ckmb > CKMB_ESIGI:
         olgular.add("ckmb_yuksek")
+        olgular.add("anormal_tahlil")
 
     wbc = tahlil.get("wbc")
-    if isinstance(wbc, (int, float)) and wbc > WBC_ESIGI:
+    if type(wbc) in (int, float) and wbc > WBC_ESIGI:
         olgular.add("lokositoz")
+        olgular.add("anormal_tahlil")
 
     # hiçbir belirti yoksa bunu da bir olgu olarak ekliyorum (varsayılan kural için)
     belirti_var = False
@@ -116,9 +117,9 @@ def kural_olustur(kural_id, kosullar, sonuc, oncelik=0, tani=None, hedef_birim=N
 
 
 def kurallari_getir():
-    """bilgi tabanındaki 20 kuralı liste olarak döndürür.
+    """bilgi tabanındaki 22 kuralı liste olarak döndürür.
     K01-K05: ara kurallar (yeni olgu üretir, zincirleme için)
-    K06-K20: karar kuralları (ön tanı + hedef birim üretir)
+    K06-K22: karar kuralları (ön tanı + hedef birim üretir)
     """
     kurallar = [
         # ara kurallar (zincirleme)
@@ -179,6 +180,12 @@ def kurallari_getir():
         kural_olustur("K20", ["risk_bulgusu_yok"], "tani_risksiz", 0,
                       "Ayaktan Poliklinik Muayenesi", "YESIL_ALAN",
                       "Vital bulgular normal olduğu için yeşil alana yönlendirildi."),
+        kural_olustur("K21", ["hipertansif_kriz"], "tani_hipertansif_kriz", 75,
+                      "Hipertansif Kriz", "KIRMIZI_ALAN",
+                      "Tansiyon 180/120 ve üstü olduğu için resüsitasyon alanına alındı."),
+        kural_olustur("K22", ["anormal_tahlil"], "tani_anormal_tahlil", 42,
+                      "Anormal Tahlil Takibi", "SARI_ALAN",
+                      "Tahlil sonuçları normal değil (troponin, CK-MB veya WBC yüksek) olduğu için gözleme alındı."),
     ]
     return kurallar
 
