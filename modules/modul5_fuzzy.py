@@ -1,24 +1,41 @@
-from models import Hasta, BulanikSonuc
+# Modül 5 - Bulanık Mantık (Fuzzy Logic) Triyaj Sistemi (9. Rol)
+# Yusuf İslam Kaya
+# Hastanın vital bulgularını, ağrı seviyesini ve tahlil sonuçlarını bulanıklaştırır.
+# Mamdani kural tabanlı çıkarım motoru ile risk derecelerini değerlendirir.
+# Centroid durulaştırma yöntemiyle 0-100 arası aciliyet puanı hesaplar.
+
+import os
+import sys
+
+try:
+    from models import Hasta, BulanikSonuc
+except ImportError:
+    UST_DIZIN = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if UST_DIZIN not in sys.path:
+        sys.path.insert(0, UST_DIZIN)
+    from models import Hasta, BulanikSonuc
 
 
 def ucgen_uyelik(x, a, b, c):
     # Üçgen üyelik fonksiyonu: a ve c taban, b tepe noktasıdır
+    if x == b:
+        return 1.0
     if x <= a or x >= c:
         return 0.0
-    if a < x <= b:
-        return (x - a) / (b - a) if b != a else 1.0
-    return (c - x) / (c - b) if c != b else 1.0
+    if a < x < b:
+        return (x - a) / (b - a)
+    return (c - x) / (c - b)
 
 
 def yamuk_uyelik(x, a, b, c, d):
-    # Yamuk üyelik fonksiyonu: a-d alt taban, b-c üst tavan aralığıdır
-    if x <= a or x >= d:
-        return 0.0
+    # Yamuk üyelik fonksiyonu: omuz noktalarında (a==b veya c==d) 1.0 dönebilmesi için önce tavan kontrol edilir
     if b <= x <= c:
         return 1.0
+    if x <= a or x >= d:
+        return 0.0
     if a < x < b:
-        return (x - a) / (b - a) if b != a else 1.0
-    return (d - x) / (d - c) if d != c else 1.0
+        return (x - a) / (b - a)
+    return (d - x) / (d - c)
 
 
 def girdileri_bulaniklastir(hasta):
@@ -50,11 +67,22 @@ def girdileri_bulaniklastir(hasta):
         "yuksek": ucgen_uyelik(hasta.kucuk_tansiyon, 85, 95, 110),
         "kritik": yamuk_uyelik(hasta.kucuk_tansiyon, 105, 115, 160, 160),
     }
-        
+
     agri = {
         "hafif": yamuk_uyelik(hasta.agri_seviyesi, 0, 0, 2, 4),
         "orta": ucgen_uyelik(hasta.agri_seviyesi, 3, 5, 7),
         "siddetli": yamuk_uyelik(hasta.agri_seviyesi, 6, 8, 10, 10),
+    }
+
+    troponin_degeri = 0.0
+    if isinstance(hasta.tahlil_sonuclari, dict):
+        ham_trop = hasta.tahlil_sonuclari.get("troponin", 0.0)
+        if isinstance(ham_trop, (int, float)) and not isinstance(ham_trop, bool):
+            troponin_degeri = float(ham_trop)
+
+    troponin = {
+        "normal": yamuk_uyelik(troponin_degeri, 0.0, 0.0, 0.03, 0.05),
+        "yuksek": yamuk_uyelik(troponin_degeri, 0.04, 0.1, 5.0, 5.0),
     }
 
     return {
@@ -63,6 +91,7 @@ def girdileri_bulaniklastir(hasta):
         "tansiyon": tansiyon,
         "kucuk_tansiyon": kucuk_tansiyon,
         "agri": agri,
+        "troponin": troponin,
     }
 
 
@@ -73,6 +102,7 @@ def mamdani_cikarim(uyelikler, gogus_agrisi, yas=35):
     tansiyon = uyelikler["tansiyon"]
     kucuk_tansiyon = uyelikler["kucuk_tansiyon"]
     agri = uyelikler["agri"]
+    troponin = uyelikler["troponin"]
 
     cikti = {
         "dusuk": [],
@@ -80,29 +110,46 @@ def mamdani_cikarim(uyelikler, gogus_agrisi, yas=35):
         "yuksek": [],
         "kritik": [],
     }
-    # Temel triyaj kuralları
+
+    # K01: Tüm temel bulgular normal ve ağrı hafifse düşük risk
     cikti["dusuk"].append(min(ates["normal"], nabiz["normal"], tansiyon["normal"], agri["hafif"]))
+
+    # K02: Ateş yüksek veya ağrı ortaysa orta risk
     cikti["orta"].append(max(ates["yuksek"], agri["orta"]))
 
+    # K03-K06: Yüksek risk kuralları
     cikti["yuksek"].append(min(nabiz["yuksek"], tansiyon["yuksek"]))
     cikti["yuksek"].append(agri["siddetli"])
-    cikti["yuksek"].append(min(ates["yuksek"], nabiz["yuksek"]))
+    cikti["yuksek"].append(min(ates["yuksek"], nabiz["yuksek"]) * 0.65)
     cikti["yuksek"].append(kucuk_tansiyon["yuksek"])
 
+    # K07: Kritik yükseklikteki vital bulgular
     cikti["kritik"].append(max(ates["kritik"], nabiz["kritik"], tansiyon["kritik"], kucuk_tansiyon["kritik"]))
-    cikti["kritik"].append(max(tansiyon["dusuk"], kucuk_tansiyon["dusuk"], nabiz["dusuk"]))
 
-    # Göğüs ağrısı varsa riski yükselt
+    # K08: Hipotermi (düşük ateş), hipotansiyon (düşük tansiyon) veya bradikardi (düşük nabız)
+    cikti["kritik"].append(max(ates["dusuk"], tansiyon["dusuk"], kucuk_tansiyon["dusuk"], nabiz["dusuk"]))
+
+    # K09: Göğüs ağrısı eşlik eden nabız/ağrı durumu
     if gogus_agrisi:
         cikti["kritik"].append(max(nabiz["yuksek"], nabiz["kritik"], agri["orta"], agri["siddetli"]))
         cikti["yuksek"].append(0.5)
 
-    # 65 yaş üstü hastalarda yüksek bulguların risk ağırlığını artır
+    # K10: 65 yaş üstü hastalarda yüksek bulguların risk ağırlığı
     if yas >= 65 and (ates["yuksek"] > 0.4 or tansiyon["yuksek"] > 0.4):
         cikti["yuksek"].append(0.75)
 
-    return {k: (max(v) if v else 0.0) for k, v in cikti.items()}
+    # K11: Troponin tahlili yüksekliği (miyokard hasarı şüphesi)
+    if troponin["yuksek"] > 0:
+        cikti["kritik"].append(troponin["yuksek"])
 
+    sonuc = {k: (max(v) if v else 0.0) for k, v in cikti.items()}
+
+    # Kritik bulgu baskınsa alt risk kümelerinin ağırlık merkezini aşağı çekmesini sınırla
+    if sonuc["kritik"] >= 0.7:
+        sonuc["orta"] = 0.0
+        sonuc["yuksek"] = min(sonuc["yuksek"], 0.15)
+
+    return sonuc
 
 def cikti_uyeligi(x, etiket):
     # 0-100 arası aciliyet puanı için çıktı üyelik fonksiyonları
@@ -137,7 +184,8 @@ def centroid_hesapla(kesilmis_kumeler):
     if payda == 0:
         return 50.0
 
-    return round(pay / payda, 2)
+    sonuc = max(0.0, min(100.0, pay / payda))
+    return round(sonuc, 2)
 
 
 def risk_seviyesi_bul(puan):
@@ -165,3 +213,9 @@ def bulanik_triyaj_hesapla(hasta: Hasta) -> BulanikSonuc:
         risk_seviyesi=risk_seviyesi,
         uyelik_degerleri=uyelik_degerleri
     )
+
+
+if __name__ == "__main__":
+    ornek_hasta = Hasta("H-TEST", "Test Hasta", 64, 39.1, 132, 165, 100, 9, True, {"troponin": 0.8}, "ACIL_GIRIS")
+    sonuc = bulanik_triyaj_hesapla(ornek_hasta)
+    print(f"Aciliyet Puani: {sonuc.aciliyet_puani} | Risk: {sonuc.risk_seviyesi}")
