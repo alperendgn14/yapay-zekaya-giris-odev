@@ -2,7 +2,11 @@
 
 **Ders:** ISE 315 - Yapay Zekaya Giriş  
 **Konu:** Akıllı Hastane ve Otonom Acil Müdahale Sistemi  
-**Depo Kökü:** [README.md](../README.md)  
+**Proje Kök Belgesi:** `README.md`  
+
+## Özet
+
+Bu teknik rapor, acil servis süreçlerindeki klinik önceliklendirme, kısıtlı hastane kaynağı dağıtımı ve hastane içi otonom sevk problemlerini tek bir karar destek platformunda çözen **Akıllı Hastane ve Otonom Acil Müdahale Sistemi**nin tasarımını, gerçeklemesini ve deneysel doğrulamasını sunmaktadır. Sistem harici yapay zeka veya görselleştirme kütüphanesi kullanılmadan saf Python ile sıfırdan geliştirilmiştir. Mimari; (i) 2 bloklu, 3 katlı, 30 düğümlü ve 39 bağlantılı hastane yerleşkesi durum uzayı grafını ve PEAS ajan analizini, (ii) sıfırdan veri yapılarıyla (`Kuyruk`, `Yigin`, `OncelikKuyrugu`) gerçeklenen beş rota arama algoritmasını (BFS, DFS, UCS, Greedy ve $A^*$), (iii) bağımsız kaynak havuzları üzerinde sıfır toplamlı Minimax ve $\alpha-\beta$ budama tabanlı kaynak tahsisini, (iv) 22 IF-THEN kuralı ve ileri zincirleme/Modus Ponens ile çalışan açıklanabilir çıkarım motorunu, (v) 10 kurallı Mamdani bulanık mantık triyaj denetleyicisini ve (vi) gerçek zamanlı Tkinter karar destek arayüzünü merkezi bir orkestratör (`SistemOrtak`) etrafında birleştirmektedir. Doğrulama testlerinde $A^*$ algoritması UCS ile aynı optimal transfer maliyetini (`111.0`) %30–%53 daha az düğüm genişleterek bulmuş, Alfa-Beta budama karar kalitesini bozmadan ortalama %46.63 (en yüksek %54.35) düğüm tasarrufu sağlamıştır.
 
 ## Ekip Görev Dağılımı ve Dosya Sorumluluk Tablosu
 
@@ -21,6 +25,8 @@
 
 ## İçindekiler
 
+* **Özet**
+* **Giriş**
 1. **Sistem Mimarisi, Ortak Veri Modelleri ve Merkezi Orkestrasyon** (`main.py`, `models.py`, `ortak.py`)
 2. **Ajan Mimarisi (PEAS), Ortam Analizi ve Durum Uzayı Grafı** (Modül 1)
 3. **Bilgisiz Arama Algoritmaları: BFS, DFS ve UCS** (Modül 2A)
@@ -32,13 +38,30 @@
 9. **Bulanık Mantık (Mamdani) Triyaj Denetleyicisi** (Modül 5)
 10. **Grafik Arayüz (GUI), Sistem Entegrasyonu ve Uçtan Uca Test**
 11. **Genel Mimari Değerlendirme, Sınırlılıklar ve Geliştirme Önerileri**
-12. **Ek A. Hastane Yerleşkesi Kat Planları, Düğüm/Kenar Tabloları ve Graf Entegrasyon Arayüzü**
+* **Kaynakça**
+* **Ek A. Hastane Yerleşkesi Kat Planları, Düğüm/Kenar Tabloları ve Graf Entegrasyon Arayüzü**
+
+---
+
+## Giriş
+
+Acil servis yönetimi; belirsiz klinik bulgular altında hızlı ön tanı koyma, keskin sınırlarla ayrılamayan yaşamsal parametreleri puanlama, yoğun bakım yatağı ve ameliyathane gibi kısıtlı kaynakları acil vakalar ile planlı operasyonlar arasında adil biçimde paylaştırma ve hastayı çok katlı hastane yerleşkesi içinde en düşük geçiş maliyetiyle hedef birime ulaştırma gibi birbirine sıkı bağlı karar problemlerini barındırır. Bu aşamalardan herhangi birinde yaşanan gecikme, tutarsızlık veya açıklanamayan bir yönlendirme doğrudan klinik risk üretir.
+
+Bu projenin amacı, söz konusu uçtan uca acil müdahale zincirini tek bir yapay zeka paradigmasına sıkıştırmak yerine her alt problemi doğasına en uygun yöntemle modelleyen **hibrit ve çoklu ajanlı bir karar destek sistemi** geliştirmektir. Proje kapsamında:
+
+* **Sembolik mantık** (Modül 4) kesin tıbbi kurallarla ön tanı ve gerekçeli hedef birim önerisi üretir,
+* **Bulanık mantık** (Modül 5) sürekli vital bulgulardaki sınır belirsizliğini `0–100` aciliyet skoruna dönüştürür,
+* **Rekabetçi oyun arama** (Modül 3) kısıtlı yatak/ameliyathane/ekip kapasitesinde acil talep ile planlı operasyon dengesini Minimax ve Alfa-Beta budama ile çözer,
+* **Durum uzayı ve graf arama** (Modül 1 ve Modül 2) 3 katlı yerleşke üzerinde sedye ve steril geçiş kısıtlarına uyarak beş farklı arama algoritmasını karşılaştırır,
+* **Çekirdek orkestrasyon ve görsel arayüz** (`models.py`, `ortak.py`, `main.py`, `gui/app.py`) tüm bu katmanları standart veri sözleşmeleriyle tek bir canlı ekranda birleştirir.
+
+Raporun izleyen bölümlerinde öncelikle çekirdek yazılım mimarisi ve veri sözleşmesi (Bölüm 1), ardından beş yapay zeka modülünün teorik modelleri, algoritmaları ve deneysel doğrulamaları (Bölüm 2–9), grafik arayüz ile uçtan uca entegrasyon sonuçları (Bölüm 10), genel mimari değerlendirme (Bölüm 11), kaynakça ve yerleşke grafının tam referans tabloları (Ek A) sunulmaktadır.
 
 ---
 
 ## 1. Sistem Mimarisi, Ortak Veri Modelleri ve Merkezi Orkestrasyon
 
-> **Sorumlu Üye:** Muhammet Alperen Doğan (1. Üye, `B241200010`) | **Kaynak Dosyalar:** [main.py](../main.py), [models.py](../models.py), [ortak.py](../ortak.py), [test_senaryolari.py](../test_senaryolari.py)
+> **Sorumlu Üye:** Muhammet Alperen Doğan (1. Üye, `B241200010`) | **Kaynak Dosyalar:** `main.py`, `models.py`, `ortak.py`, `test_senaryolari.py`
 
 ### 1.1. Katmanlı Çekirdek Mimari
 
@@ -46,13 +69,13 @@
 
 Paralel geliştirme sürecinde birleştirme çakışmalarını önlemek, döngüsel bağımlılıkları engellemek ve tüm modüller arasında tek tip veri akışı sağlamak amacıyla çekirdek omurga üç sorumluluk katmanına ayrılmıştır. Sistemin tamamı saf Python ve standart kütüphaneler (`tkinter`, `math`, `time`, `random`, `collections`) kullanılarak harici yapay zeka veya görselleştirme kütüphanesi olmadan sıfırdan geliştirilmiştir.
 
-#### Tablo 1.1 - Çekirdek Mimari Dosyalarının Sorumluluk Özeti
+**Tablo 1.1 - Çekirdek Mimari Dosyalarının Sorumluluk Özeti**
 
 | Çekirdek Dosya | Satır | Mimari Desen / Rol | Temel Sorumluluk |
 | :--- | :---: | :--- | :--- |
-| [models.py](../models.py) | 84 | Veri Sözleşmesi (*DTO / Domain Model*) | Tüm modüllerin paylaştığı 7 temel veri sınıfını ve sıfır bağımlılıklı veri şemalarını tanımlar. |
-| [ortak.py](../ortak.py) | 49 | Merkezi Orkestratör (*Facade / Pipeline*) | `SistemOrtak` sınıfı üzerinden 5 yapay zeka modülünü 4 aşamalı deterministik analiz akışında birleştirir. |
-| [main.py](../main.py) | 17 | Bileşim Kökü (*Composition Root / Entry*) | Graf, başlangıç kaynak kapasitesi ve test vakalarını oluşturup `SistemOrtak` ve GUI katmanına enjekte ederek uygulamayı başlatır. |
+| `models.py` | 84 | Veri Sözleşmesi (*DTO / Domain Model*) | Tüm modüllerin paylaştığı 7 temel veri sınıfını ve sıfır bağımlılıklı veri şemalarını tanımlar. |
+| `ortak.py` | 49 | Merkezi Orkestratör (*Facade / Pipeline*) | `SistemOrtak` sınıfı üzerinden 5 yapay zeka modülünü 4 aşamalı deterministik analiz akışında birleştirir. |
+| `main.py` | 17 | Bileşim Kökü (*Composition Root / Entry*) | Graf, başlangıç kaynak kapasitesi ve test vakalarını oluşturup `SistemOrtak` ve GUI katmanına enjekte ederek uygulamayı başlatır. |
 
 ```text
 +=======================================================================+
@@ -92,7 +115,7 @@ HastaneGrafi   5 Arama Alg.    Minimax / AB    IF-THEN Motor  Mamdani Fuzzy
 
 `models.py` bağımlılık grafının en alt (yaprak) katmanında yer alır ve hiçbir proje modülünü içe aktarmaz. Böylece tüm modüller döngüsel içe aktarma riski olmadan aynı veri sınıflarını paylaşır ve gevşek bağlılık (*loose coupling*) korunur.
 
-#### Tablo 1.2 - `models.py` Sınıf Envanteri ve Üretici–Tüketici Matrisi
+**Tablo 1.2 - `models.py` Sınıf Envanteri ve Üretici–Tüketici Matrisi**
 
 | # | Sınıf Adı | Kategori | Üretici(ler) | Tüketici(ler) |
 | :-: | :--- | :--- | :--- | :--- |
@@ -108,7 +131,7 @@ HastaneGrafi   5 Arama Alg.    Minimax / AB    IF-THEN Motor  Mamdani Fuzzy
 
 `Hasta` sınıfı acil servise başvuran hastanın demografik, yaşamsal, semptomatik, laboratuvar ve konum verilerini tek yapıda toplar:
 
-#### Tablo 1.3 - `Hasta` Sınıfı Nitelik Tanımları
+**Tablo 1.3 - `Hasta` Sınıfı Nitelik Tanımları**
 
 | Nitelik | Tip | Birim / Aralık | Modüllerdeki Kullanımı |
 | :--- | :--- | :--- | :--- |
@@ -129,7 +152,7 @@ HastaneGrafi   5 Arama Alg.    Minimax / AB    IF-THEN Motor  Mamdani Fuzzy
 
 #### Çıktı DTO ve Graf Modelleri
 
-#### Tablo 1.4 - Çıktı DTO ve Graf Sınıflarının Özeti
+**Tablo 1.4 - Çıktı DTO ve Graf Sınıflarının Özeti**
 
 | Sınıf | Temel Nitelikler | Teknik Rolü ve Özel Mantığı |
 | :--- | :--- | :--- |
@@ -189,7 +212,7 @@ $$
 * **Karar Birleştirme ve Hedef Tutarlılığı:** Adım 1 (sembolik çıkarım) ve Adım 2 (bulanık triyaj) birbirinden veri bağımsız çalışır ve çıktıları Adım 3'te (`kaynak_tahsis_et`) mevcut hastane kapasitesiyle birleştirilir. Adım 4'te arama hedefi olarak Modül 4'ün ham önerisi değil, Modül 3'ün gerçek kapasiteye göre onayladığı veya alternatif olarak atadığı `kaynak_karari.atanan_birim` kullanılır; böylece dolu bir birime sedye rotası çizilmesi önlenir.
 * **Durum Yönetimi ve Uç Durumlar:** `kaynak_tahsis_et()` tahsis gerçekleştiğinde `self.durum` sayaçlarını yerinde (*in-place*) azaltır. Bu davranış `test_senaryolari.py` içerisindeki ardışık CLI simülasyonunda kaynak tükenmesini gerçekçi biçimde yansıtırken, `gui/app.py` her analiz öncesi `kopyala()` alarak tekil değerlendirmeyi yan etkisiz tutar. Kapasite tamamen tükendiğinde (`atanan_birim = None`) `HastaneGrafi.id_duzenle(None)` boş dize (`""`) döndürdüğü için 5 arama fonksiyonu hata fırlatmadan boş rota (`rota=[]`, `toplam_maliyet=float("inf")`) üretir.
 
-#### Tablo 1.5 - `SistemOrtak.vaka_analiz_et()` Birleşik Dönüş Sözlüğü
+**Tablo 1.5 - `SistemOrtak.vaka_analiz_et()` Birleşik Dönüş Sözlüğü**
 
 | Anahtar | Değer Tipi | Açıklama | Tüketici Katmanlar |
 | :--- | :--- | :--- | :--- |
@@ -203,7 +226,7 @@ $$
 
 `main.py` (17 satır), projenin tek resmi başlatma noktasıdır. Alt yapay zeka modüllerini (Modül 2–5) ve `models.py` dosyasını doğrudan içe aktarmadan yalnızca dört üst düzey bileşeni birleştirerek katman izolasyonunu korur:
 
-#### Tablo 1.6 - `main.py` Beş Adımlı Başlatma Akışı
+**Tablo 1.6 - `main.py` Beş Adımlı Başlatma Akışı**
 
 | Adım | İfade | Üretilen Bileşen | Sistemdeki İşlevi |
 | :---: | :--- | :--- | :--- |
@@ -215,13 +238,13 @@ $$
 
 Dosya sonundaki `if __name__ == "__main__": main()` koruması, `main.py` başka bir modül veya test aracı tarafından içe aktarıldığında grafik pencerenin istemsiz açılmasını önler. Sistem proje kök dizininden üç farklı modda çalıştırılabilir:
 
-#### Tablo 1.7 - Sistem Çalıştırma Modlarının Karşılaştırması
+**Tablo 1.7 - Sistem Çalıştırma Modlarının Karşılaştırması**
 
 | Komut | Hedef Dosya | Çalışma Biçimi | Kullanım Amacı |
 | :--- | :--- | :--- | :--- |
-| `python main.py` | [main.py](../main.py) | Tam Sistem (GUI) | Önerilen ana giriş noktası; graf, kaynak durumu ve test vakalarını tek merkezden kurup GUI'ye aktarır. |
-| `python gui/app.py` | [gui/app.py](../gui/app.py) | Bağımsız GUI | Parametresiz çağrıda GUI kendi varsayılan graf ve `SistemOrtak` örneğini oluşturur. |
-| `python test_senaryolari.py` | [test_senaryolari.py](../test_senaryolari.py) | Komut Satırı (CLI) | Grafik arayüz açmadan 3 referans vaka üzerinde ardışık analiz yapıp konsol özeti üretir. |
+| `python main.py` | `main.py` | Tam Sistem (GUI) | Önerilen ana giriş noktası; graf, kaynak durumu ve test vakalarını tek merkezden kurup GUI'ye aktarır. |
+| `python gui/app.py` | `gui/app.py` | Bağımsız GUI | Parametresiz çağrıda GUI kendi varsayılan graf ve `SistemOrtak` örneğini oluşturur. |
+| `python test_senaryolari.py` | `test_senaryolari.py` | Komut Satırı (CLI) | Grafik arayüz açmadan 3 referans vaka üzerinde ardışık analiz yapıp konsol özeti üretir. |
 
 *(Uçtan uca entegrasyon ve 3 referans vaka doğrulama sonuçları Bölüm 10.5'te ayrıntılı olarak sunulmaktadır.)*
 
@@ -229,7 +252,7 @@ Dosya sonundaki `if __name__ == "__main__": main()` koruması, `main.py` başka 
 
 ## 2. Ajan Mimarisi (PEAS), Ortam Analizi ve Durum Uzayı Grafı (Modül 1)
 
-> **Sorumlu Üye:** Metehan Şahin (2. Üye, `B251200353`) | **Kaynak Dosya:** [modules/modul1_ajan.py](../modules/modul1_ajan.py) | **Ek Kat Planları ve Tablolar:** Ek A
+> **Sorumlu Üye:** Metehan Şahin (2. Üye, `B251200353`) | **Kaynak Dosya:** `modules/modul1_ajan.py` | **Ek Kat Planları ve Tablolar:** Ek A
 
 ### 2.1. Sistem Mimarisi ve Alt Ajanlar
 
@@ -268,7 +291,7 @@ Acil servise bir hasta girdiğinde ilk klinik değerlendirmeden boş yatak veya 
 
 PEAS tablolarında yer alan canlı hasta monitörü, LiDAR, RFID ve fiziksel sedye/robot hareketleri akıllı hastane mimarisinin kavramsal bileşenleridir. Çalışan Python prototipinde ise bu algılayıcılar ve fiziksel hareketler örnek `Hasta` / `HastaneDurumu` verileri ve güncellenen graf maliyetleri üzerinden simüle edilmektedir.
 
-#### Tablo 2.1 - Bütünleşik Sistem PEAS Özeti (`sistem_genel_peas_getir`)
+**Tablo 2.1 - Bütünleşik Sistem PEAS Özeti (`sistem_genel_peas_getir`)**
 
 | Bileşen | Tanım | Seçim Gerekçesi |
 | :--- | :--- | :--- |
@@ -277,7 +300,7 @@ PEAS tablolarında yer alan canlı hasta monitörü, LiDAR, RFID ve fiziksel sed
 | **A (Eyleyiciler)** | Ön tanı ve triyaj etiketi atama, yatak/ameliyathane tahsis kararı verme, planlı operasyonu koruma ya da erteleme, transfer robotu için rota çıkarma. | Sistem dış ortamı yalnızca uyarı üreterek değil; klinik yönlendirme, kaynak ayırma ve transfer aksiyonlarıyla etkiler. |
 | **S (Sensörler)** | Simülasyonda: `Hasta` ve `HastaneDurumu` nesne alanları, `HastaneGrafi` düğüm/maliyet verileri. (Kavramsal donanım karşılığı: vital monitörler, laboratuvar sistemleri, kaynak doluluk ekranları, konum/engel sensörleri ve asansör durum sinyali.) | Doğru karar için hasta cihazlarından, hastane kaynak yönetiminden ve koridor algılayıcılarından eş zamanlı veri alınmalıdır. |
 
-#### Tablo 2.2 - Akıllı Triyaj ve Klinik Karar Ajanı (Model + Fayda Tabanlı Hibrit)
+**Tablo 2.2 - Akıllı Triyaj ve Klinik Karar Ajanı (Model + Fayda Tabanlı Hibrit)**
 
 | Bileşen | Tanım | Seçim Gerekçesi |
 | :--- | :--- | :--- |
@@ -286,7 +309,7 @@ PEAS tablolarında yer alan canlı hasta monitörü, LiDAR, RFID ve fiziksel sed
 | **A (Eyleyiciler)** | Ön tanı listesi çıkarma, risk seviyesi (`Düşük/Orta/Yüksek/Kritik`) belirleme, hedef klinik birim seçme ve neden-sonuç açıklama izi oluşturma. | Bu ajan fiziksel taşıma yapmaz; sonraki aşamaları tetikleyecek klinik karar ve öncelik etiketi üretir. |
 | **S (Sensörler)** | Simülasyonda: `Hasta` sınıfındaki ateş, nabız, tansiyon, ağrı, göğüs ağrısı ve tahlil alanları. (Kavramsal donanım karşılığı: ateş ölçer, EKG/nabız monitörü, tansiyon cihazı ve laboratuvar analizörleri.) | `models.py` içindeki `Hasta` alanları doğrudan bu klinik sensör girdilerine karşılık gelir. |
 
-#### Tablo 2.3 - Acil Müdahale ve Kaynak Koordinasyon Ajanı (Fayda Tabanlı ve Rekabetçi)
+**Tablo 2.3 - Acil Müdahale ve Kaynak Koordinasyon Ajanı (Fayda Tabanlı ve Rekabetçi)**
 
 | Bileşen | Tanım | Seçim Gerekçesi |
 | :--- | :--- | :--- |
@@ -295,7 +318,7 @@ PEAS tablolarında yer alan canlı hasta monitörü, LiDAR, RFID ve fiziksel sed
 | **A (Eyleyiciler)** | Yatak veya ameliyathane tahsisini onaylama ya da reddetme, ayrı kaynak havuzuna sahip alternatif birime yönlendirme, gerekirse planlı ameliyatı erteleme. | Kaynak yöneticisinin sahaya etkisi birim atama ve ameliyat takvimini güncelleme kararlarıdır. |
 | **S (Sensörler)** | Simülasyonda: `HastaneDurumu` kaynak sayaçları, `BulanikSonuc.aciliyet_puani` ve `CikarimSonucu.hedef_birim` girdileri. (Kavramsal donanım karşılığı: hastane kaynak yönetim ve ameliyat takvimi sistemi.) | Tahsis kararı hem eldeki boş kapasiteyi hem de gelen vakanın aciliyet derecesini birlikte gerektirir. |
 
-#### Tablo 2.4 - Otonom Sedye ve İlaç Transfer Robotu (Hedef Tabanlı + Maliyet Duyarlı)
+**Tablo 2.4 - Otonom Sedye ve İlaç Transfer Robotu (Hedef Tabanlı + Maliyet Duyarlı)**
 
 | Bileşen | Tanım | Seçim Gerekçesi |
 | :--- | :--- | :--- |
@@ -323,7 +346,7 @@ Hastane yerleşkesi 2 bloklu (A Blok: Acil, Tanı, Yoğun Bakım, Nöroloji/Dahi
 * **Maliyet Modeli ve $A^*$ Kabul Edilebilirlik Koruması:** Kenar ağırlığı $\text{maliyet}(u, v) = \text{fiziksel\_mesafe}(u, v) + \text{ek\_maliyet}(u, v)$ biçimindedir. Üç test haritasında her kenar maliyeti ortak Manhattan + kat alt sınırından ($|\Delta x| + |\Delta y| + 10 \cdot |\Delta \text{kat}| \ge \text{Öklid} + 10 \cdot |\Delta \text{kat}|$) büyük veya eşittir. `kenar_ekle(..., asgari_maliyet_kontrolu=True)` ve `dugum_ekle(..., uzerine_yaz=True)` bu sınırı hem güncel hem varsayılan maliyette denetler; `0.001` tolerans içindeki kesirli değerleri alt sınıra yükselterek saklar.
 * **Hazır Test Haritaları (`test_haritalarini_getir`):** `varsayilan` (30 düğüm, 39 bağlantı, bağlı), `alternatif_guzergah` (`ACIL_ASANSOR` servis dışı, 37 bağlantı, `ZEMIN_ANA_HOL -> GENEL_ASANSOR_K0` +40 yoğun) ve `baglantisiz_karantina` (A–B Blok arası 6 geçit kapalı, 33 bağlantı, 9 B Blok düğümü izole).
 
-#### Tablo 2.5 - 5 Bileşenli Durum Uzayı Problem Formülasyonu
+**Tablo 2.5 - 5 Bileşenli Durum Uzayı Problem Formülasyonu**
 
 | Problem Bileşeni | Hastane Yerleşkesi Tanımı |
 | :--- | :--- |
@@ -347,7 +370,7 @@ Hastane yerleşkesi 2 bloklu (A Blok: Acil, Tanı, Yoğun Bakım, Nöroloji/Dahi
 
 ## 3. Bilgisiz Arama Algoritmaları: BFS, DFS ve UCS (Modül 2A)
 
-> **Sorumlu Üye:** Hüseyin Sahillioğulları (3. Üye, `B241200063`) | **Kaynak Dosya:** [modules/modul2_bilgisiz.py](../modules/modul2_bilgisiz.py)
+> **Sorumlu Üye:** Hüseyin Sahillioğulları (3. Üye, `B241200063`) | **Kaynak Dosya:** `modules/modul2_bilgisiz.py`
 
 ### 3.1. Modülün Amacı ve Sistem Akışındaki Yeri
 
@@ -389,7 +412,7 @@ Her üç algoritma `OPEN` ve `CLOSED` listelerini açıkça yönetir. Döngü ko
 2. **Derinlik Öncelikli Arama (`dfs_ara`):** `Yigin` (LIFO) üzerine `(dugum_id, ebeveyn_id)` ikilileri eklenir ve ebeveyn kaydı düğüm `CLOSED`'a alındığı anda yapılır. Komşular `reversed(komsular)` ile eklenerek standart soldan sağa derinlik sırası korunur.
 3. **Eşit Maliyetli Arama (`ucs_ara`):** `OncelikKuyrugu` üzerinden en düşük birikimli $g(n)$ maliyetli düğümü seçer. Hedef testi düğüm `OPEN`'dan **çıkarıldığı anda** yapılır; tüm kenar ağırlıkları pozitif ($c(u,v) > 0$) olduğundan en düşük maliyetli yol matematiksel olarak garantilenir.
 
-#### Tablo 3.1 - Bilgisiz Arama Algoritmalarının Teorik Karşılaştırması
+**Tablo 3.1 - Bilgisiz Arama Algoritmalarının Teorik Karşılaştırması**
 
 | Özellik | BFS (`bfs_ara`) | DFS (`dfs_ara`) | UCS (`ucs_ara`) |
 | :--- | :---: | :---: | :---: |
@@ -404,7 +427,7 @@ Her üç algoritma `OPEN` ve `CLOSED` listelerini açıkça yönetir. Döngü ko
 
 Algoritmalar, Modül 1'deki üç senaryo haritasında varsayılan sedye kısıtıyla (`sadece_sedye_uygun=True`, `steril_izin=True`) ve ayrıca varsayılan grafın tüm $30 \times 30 = 900$ düğüm çiftinde doğrulanmıştır. Tüm çiftlerde BFS en küçük adım sayısını, UCS ise Modül 2B'deki $A^*$ ile birebir aynı optimal maliyeti üretmiştir.
 
-#### Tablo 3.2 - Üç Test Haritasında BFS, DFS ve UCS Karşılaştırma Sonuçları
+**Tablo 3.2 - Üç Test Haritasında BFS, DFS ve UCS Karşılaştırma Sonuçları**
 
 | Test Haritası | Rota (`Başlangıç -> Hedef`) | Algoritma | Toplam Maliyet $g(n)$ | Adım | Genişletilen Düğüm | Süre (ms) |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
@@ -440,7 +463,7 @@ Algoritmalar, Modül 1'deki üç senaryo haritasında varsayılan sedye kısıt�
 
 ## 4. Bilgili (Sezgisel) Arama Algoritmaları: Greedy ve $A^*$ (Modül 2B)
 
-> **Sorumlu Üye:** Ahmed Al-shakaa (4. Üye, `B221200566`) | **Kaynak Dosya:** [modules/modul2_bilgili.py](../modules/modul2_bilgili.py)
+> **Sorumlu Üye:** Ahmed Al-shakaa (4. Üye, `B221200566`) | **Kaynak Dosya:** `modules/modul2_bilgili.py`
 
 ### 4.1. Modülün Amacı ve Sistem Akışındaki Yeri
 
@@ -483,7 +506,7 @@ $$
 * **Kat Çarpanı (`KAT_CARPANI = 10`):** Hastanedeki asansörlerin kat başı maliyetleri `ACIL_ASANSOR` için `10`, `B_ASANSOR` için `14` ve `GENEL_ASANSOR` için `26` birimdir. En düşük dikey geçiş maliyeti olan `10` seçilerek hiçbir asansör geçişinde gerçek maliyetin aşılmaması garanti altına alınmıştır.
 * **Kabul Edilebilirlik (*Admissibility*) ve Tutarlılık (*Consistency*):** Modül 1'deki `HastaneGrafi.sezgisel_uygunluk_kontrolu()` metodu tüm test haritalarında her kenar maliyetinin $c(u, v) \ge |x_u - x_v| + |y_u - y_v| + 10 \cdot |\text{kat}_u - \text{kat}_v|$ şartını sağladığını doğrular. Üçgen eşitsizliği gereği hem Manhattan hem Kuş Uçuşu sezgisel fonksiyonları kabul edilebilir ($h(n) \le h^*(n)$) ve tutarlıdır; dolayısıyla $A^*$ her zaman en düşük maliyetli rotayı bulur.
 
-#### Tablo 4.1 - Örnek Sezgisel Tahmin Değerleri ve Gerçek Maliyet (Varsayılan Harita)
+**Tablo 4.1 - Örnek Sezgisel Tahmin Değerleri ve Gerçek Maliyet (Varsayılan Harita)**
 
 | Başlangıç -> Hedef | $h_M$ (Manhattan) | $h_{\text{SLD}}$ (Kuş Uçuşu) | Gerçek En Düşük Maliyet |
 | :--- | :---: | :---: | :---: |
@@ -497,7 +520,7 @@ Her iki algoritmada `OPEN` listesi `OncelikKuyrugu` ile, `CLOSED` ise $O(1)$ kon
 1. **Greedy Best-First Search (`greedy_ara`):** Öncelik fonksiyonu yalnızca $f(n) = h(n)$'dir; `OPEN` kayıtları `(h, sira_no, dugum_id)` biçimindedir. Gerçek maliyet $g(n)$ seçimde kullanılmaz, yalnızca raporlama için izlenir. Çok az düğüm genişleterek hız sağlar ancak optimal yolu garanti etmez.
 2. **$A^*$ Algoritması (`a_star_ara`):** Öncelik fonksiyonu $f(n) = g(n) + h(n)$'dir; `OPEN` kayıtları `(f, h, sira_no, dugum_id)` biçimindedir ($f$ eşitliğinde $h$ değeri küçük olan düğüm önceliklendirilir). Bir komşuya daha düşük $g(n)$ ile ulaşılırsa `g_degeri` ve `ebeveyn` güncellenerek düğüm yeniden kuyruğa alınır; eski kayıt çıktığında `closed_kumesi` denetimiyle elenir. Hedef testi düğüm `OPEN`'dan çıkarılırken yapılır ve tutarlı sezgisel sayesinde optimalite garanti edilir.
 
-#### Tablo 4.2 - Greedy ve $A^*$ Teorik Karşılaştırması
+**Tablo 4.2 - Greedy ve $A^*$ Teorik Karşılaştırması**
 
 | Özellik | Greedy (`greedy_ara`) | $A^*$ (`a_star_ara`) |
 | :--- | :---: | :---: |
@@ -510,7 +533,7 @@ Her iki algoritmada `OPEN` listesi `OncelikKuyrugu` ile, `CLOSED` ise $O(1)$ kon
 
 ### 4.4. Deneysel Test Senaryoları ve Karşılaştırmalı Sonuçlar
 
-#### Tablo 4.3 - Üç Test Haritasında Greedy ve $A^*$ Karşılaştırması (UCS Referanslı)
+**Tablo 4.3 - Üç Test Haritasında Greedy ve $A^*$ Karşılaştırması (UCS Referanslı)**
 
 | Test Haritası | Rota | Algoritma | Toplam Maliyet $g(n)$ | Adım | Genişletilen Düğüm | Süre (ms) |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
@@ -532,8 +555,12 @@ Her iki algoritmada `OPEN` listesi `OncelikKuyrugu` ile, `CLOSED` ise $O(1)$ kon
 | **Karantina (B Blok İzole)** | `acil_giris -> KARDIYOLOJI_YBU` | UCS (referans) | 111 | 6 | 16 | — |
 | | | Greedy (Manhattan / SLD) | 111 / 111 | 6 / 6 | 10 / 10 | 0.1061 / 0.1070 |
 | | | **$A^*$** (Manhattan / SLD) | **111** / **111** | 6 / 6 | 13 / 13 | 0.1242 / 0.1518 |
-| **Karantina (B Blok İzole)** | `acil_giris -> AMELIYATHANE_1` | UCS / Greedy / **$A^*$** | `inf` / `inf` / `inf` | 0 | 21 / 21 / 21 | — / 0.1556 / 0.1507 |
-| **Karantina (B Blok İzole)** | `acil_giris -> ECZANE_ROBOT_USSU` | UCS / Greedy / **$A^*$** | `inf` / `inf` / `inf` | 0 | 21 / 21 / 21 | — / 0.1830 / 0.1557 |
+| **Karantina (B Blok İzole)** | `acil_giris -> AMELIYATHANE_1` | UCS (referans) | `inf` (Yol yok) | 0 | 21 | — |
+| | | Greedy (Manhattan / SLD) | `inf` / `inf` | 0 / 0 | 21 / 21 | 0.1556 / 0.1977 |
+| | | **$A^*$** (Manhattan / SLD) | `inf` / `inf` | 0 / 0 | 21 / 21 | 0.1507 / 0.1540 |
+| **Karantina (B Blok İzole)** | `acil_giris -> ECZANE_ROBOT_USSU` | UCS (referans) | `inf` (Yol yok) | 0 | 21 | — |
+| | | Greedy (Manhattan / SLD) | `inf` / `inf` | 0 / 0 | 21 / 21 | 0.1830 / 0.1490 |
+| | | **$A^*$** (Manhattan / SLD) | `inf` / `inf` | 0 / 0 | 21 / 21 | 0.1557 / 0.1550 |
 
 * **$A^*$ ve UCS Verimlilik Farkı:** Her iki algoritma tüm rotalarda aynı optimal maliyeti bulmuş, ancak $A^*$ sezgisel yönlendirme sayesinde belirgin biçimde daha az düğüm genişletmiştir (ör. `AMELIYATHANE_1` rotasında UCS `28` düğüme karşın $A^*$ Manhattan `13` düğüm — %53.6 daha az genişletme).
 * **Manhattan vs. Kuş Uçuşu:** Manhattan gerçek koridor yapısına daha yakın olduğundan $A^*$ çoğu rotada daha az düğüm genişletmiştir (`AMELIYATHANE_1` için `13`'e karşı `18`).
@@ -548,7 +575,7 @@ Her iki algoritmada `OPEN` listesi `OncelikKuyrugu` ile, `CLOSED` ise $O(1)$ kon
 
 ## 5. Rekabetçi Arama ve Minimax ile Kaynak Paylaşımı (Modül 3A)
 
-> **Sorumlu Üye:** Eren Utku Çakar (5. Üye, `B241200056`) | **Kaynak Dosya:** [modules/modul3_minimax.py](../modules/modul3_minimax.py)
+> **Sorumlu Üye:** Eren Utku Çakar (5. Üye, `B241200056`) | **Kaynak Dosya:** `modules/modul3_minimax.py`
 
 ### 5.1. Modülün Amacı ve Sistem Akışındaki Yeri
 
@@ -578,7 +605,7 @@ Kriz anlarında aynı kısıtlı kaynaklara erişmek isteyen çatışan birimler
 * **MAX Oyuncusu (Acil Vaka Triyaj Masası):** Hayati tehlikesi veya yüksek aciliyet puanı bulunan hastaları bekletmeden uygun birime yerleştirmeyi, ana kaynak havuzu doluysa ayrı kaynak havuzuna bağlı yedek birime yönlendirmeyi veya yalnızca kritik cerrahi vakalarda müsait ekip varsa planlı operasyonu erteleyerek klinik fayda skorunu **maksimize** etmeyi amaçlar.
 * **MIN Oyuncusu (Planlı Operasyon Yönetimi):** Önceden planlanmış elektif ameliyatların iptalini önlemeyi, boş ameliyathane ve YBÜ yataklarını planlı operasyonlara ayırarak acil birimin kaynak baskısını **minimize** etmeyi hedefler.
 
-#### Tablo 5.1 - 5 Bileşenli Oyun Ağacı Problem Formülasyonu
+**Tablo 5.1 - 5 Bileşenli Oyun Ağacı Problem Formülasyonu**
 
 | Problem Bileşeni | Kaynak Paylaşımı Oyun Uzayı Tanımı |
 | :--- | :--- |
@@ -596,7 +623,7 @@ Kriz anlarında aynı kısıtlı kaynaklara erişmek isteyen çatışan birimler
 * **Kritik Eşik ve Cerrahi Ekip Korumalı Planlı Erteleme:** `PLANLI_ERTELE` hamlesi yalnızca ameliyathane taleplerinde, salon doluyken (`bos_ameliyathane <= 0`), müsait cerrahi ekip varken (`musait_cerrahi_ekip > 0`), bekleyen planlı ameliyat bulunduğunda (`planli_ameliyat_sayisi > 0`) ve `aciliyet_puani >= 75.0` şartı sağlandığında açılır.
 * **İleriye Dönük Öngörü (*Lookahead*) Katmanları (`adim >= 1`):** Tek derinliklerde (`adim = 1, 3`) `MIN` oyuncusu boş ameliyathane veya YBÜ yatağını planlı operasyonlara rezerve ederken, çift derinliklerde (`adim = 2, 4`) `MAX` oyuncusu gelecek olası ek kritik vakaları karşılama (`ek_acil_karsilanan`) veya kapasite yetersizliğinden kaçırma (`ek_acil_kacirilan`) durumlarını simüle eder.
 
-#### Tablo 5.2 - Oyun Katmanlarına Göre Hamleler ve Kaynak Etkisi
+**Tablo 5.2 - Oyun Katmanlarına Göre Hamleler ve Kaynak Etkisi**
 
 | Katman / Sıra | Hamle Etiketi (`son_hamle`) | Tetiklenme Koşulu | `HastaneDurumu` Üzerindeki Etkisi |
 | :--- | :--- | :--- | :--- |
@@ -626,7 +653,7 @@ $$
 
 ### 5.5. Bağımsız Minimax Test ve Sınır Durum Doğrulamaları
 
-#### Tablo 5.3 - Ardışık Kriz Senaryosu Bağımsız Minimax Sonuçları (`HastaneDurumu(1, 1, 2, 3)`, `derinlik = 4`, `yedek_statik_degerlendir`)
+**Tablo 5.3 - Ardışık Kriz Senaryosu Bağımsız Minimax Sonuçları (`HastaneDurumu(1, 1, 2, 3)`, `derinlik = 4`, `yedek_statik_degerlendir`)**
 
 | Vaka Kodu ve Profili | İstenen Birim | Aciliyet | Tahsis | Atanan Birim | Fayda Puanı | Gezilen Düğüm | Kalan Kapasite (YBÜ/Amel./Ekip/Planlı) |
 | :--- | :--- | :---: | :---: | :--- | :---: | :---: | :---: |
@@ -646,7 +673,7 @@ Ek sınır testlerinde sıfır cerrahi ekipli senaryoda (`HastaneDurumu(0, 0, 0,
 
 ## 6. Alfa-Beta Budama, Statik Değerlendirme ve Performans Analizi (Modül 3B)
 
-> **Sorumlu Üye:** Yavuz Selim Erim (6. Üye, `B241200024`) | **Kaynak Dosya:** [modules/modul3_alfabeta.py](../modules/modul3_alfabeta.py)
+> **Sorumlu Üye:** Yavuz Selim Erim (6. Üye, `B241200024`) | **Kaynak Dosya:** `modules/modul3_alfabeta.py`
 
 ### 6.1. Modülün Amacı ve Sistem Akışındaki Yeri
 
@@ -662,7 +689,7 @@ $$
 
 Aciliyet katsayısı $w$: $\text{aciliyet} \ge 80$ için $2.0$, $\ge 55$ için $1.4$, $\ge 30$ için $1.0$ ve $< 30$ için $0.6$ olarak belirlenir.
 
-#### Tablo 6.1 - `statik_degerlendir()` Bileşenleri ve Ağırlık Tablosu
+**Tablo 6.1 - `statik_degerlendir()` Bileşenleri ve Ağırlık Tablosu**
 
 | Değerlendirme Bileşeni | Durum / Koşul | Skor Etkisi | Klinik ve Oyun Kuramsal Gerekçe |
 | :--- | :--- | :---: | :--- |
@@ -693,7 +720,7 @@ $$
 
 Güncel `OyunDurumu` ağacı ve `statik_degerlendir()` fonksiyonu üzerinde `derinlik = 4` ile yapılan canlı ölçümler iki başlıkta doğrulanmıştır:
 
-#### Tablo 6.2 - Tekil Vaka Profillerinde Minimax ve Alfa-Beta Performansı (`HastaneDurumu(2, 1, 2, 3)`, `derinlik = 4`)
+**Tablo 6.2 - Tekil Vaka Profillerinde Minimax ve Alfa-Beta Performansı (`HastaneDurumu(2, 1, 2, 3)`, `derinlik = 4`)**
 
 | Test Vakası | Aciliyet | Hedef Birim | Minimax / Alfa-Beta Skoru | Minimax Düğüm | Alfa-Beta Düğüm | Budanan Düğüm | Düğüm Tasarrufu |
 | :--- | :---: | :--- | :---: | :---: | :---: | :---: | :---: |
@@ -702,7 +729,7 @@ Güncel `OyunDurumu` ağacı ve `statik_degerlendir()` fonksiyonu üzerinde `der
 | `Vaka-3` (Orta Riskli Enfeksiyon) | 58.0 | `DAHILIYE_SERVISI` | `93.2 / 93.2` | 63 | 36 | 27 | **%42.86** |
 | `Vaka-4` (Düşük Riskli Poliklinik) | 20.0 | `YESIL_ALAN` | `24.0 / 24.0` | 63 | 36 | 27 | **%42.86** |
 
-#### Tablo 6.3 - Ardışık Kriz Simülasyonu (`HastaneDurumu(1, 1, 2, 3)`, `derinlik = 4`, `kaynak_tahsis_et`)
+**Tablo 6.3 - Ardışık Kriz Simülasyonu (`HastaneDurumu(1, 1, 2, 3)`, `derinlik = 4`, `kaynak_tahsis_et`)**
 
 | Vaka Kodu ve Profili | İstenen Birim | Aciliyet | Tahsis | Atanan Birim | Fayda Puanı | Düğüm (MM $\rightarrow$ AB) | Budama Tasarrufu | Kalan Kapasite (YBÜ/Amel./Ekip/Planlı) |
 | :--- | :--- | :---: | :---: | :--- | :---: | :---: | :---: | :---: |
@@ -724,7 +751,7 @@ Güncel `OyunDurumu` ağacı ve `statik_degerlendir()` fonksiyonu üzerinde `der
 
 ## 7. Mantıksal Bilgi Tabanı ve IF-THEN Kural Tasarımı (Modül 4A)
 
-> **Sorumlu Üye:** Said Abou Allail (7. Üye, `B221200571`) | **Kaynak Dosya:** [modules/modul4_kurallar.py](../modules/modul4_kurallar.py)
+> **Sorumlu Üye:** Said Abou Allail (7. Üye, `B221200571`) | **Kaynak Dosya:** `modules/modul4_kurallar.py`
 
 ### 7.1. Modülün Amacı ve Kural Tabanlı Mimari
 
@@ -734,7 +761,7 @@ Modül 4, hastanın sayısal ölçümlerini ve belirtilerini sembolik tıbbi olg
 
 `olgulari_cikar(hasta)` fonksiyonu, `Hasta` nesnesindeki ölçümleri eşik sabitleriyle karşılaştırarak tekrarsız bir olgu kümesi (`set`) üretir. Laboratuvar tahlilleri sözlük biçiminde okunur ve `isinstance` yerine `type(deger) in (int, float)` denetimi kullanılır; böylece Python'da `int` alt sınıfı olan `True`/`False` Boolean değerleri yanlışlıkla sayısal tahlil sonucu kabul edilmez. Herhangi bir yüksek sayısal tahlil `anormal_tahlil` olgusunu tetikler; `BELIRTI_OLGULARI` listesinden hiçbiri üretilmezse varsayılan poliklinik kuralı için `risk_bulgusu_yok` eklenir.
 
-#### Tablo 7.1 - Sembolik Tıbbi Olgular ve Üretilme Koşulları
+**Tablo 7.1 - Sembolik Tıbbi Olgular ve Üretilme Koşulları**
 
 | Olgu | Klinik Anlamı | Üretilme Koşulu |
 | :--- | :--- | :--- |
@@ -760,7 +787,7 @@ Kurallar sabit `if-else` blokları yerine `kural_olustur()` şablonuyla standart
 * **Ara Kurallar (`K01`–`K05`):** Doğrudan birim atamaz; çok adımlı zincirleme için ara klinik olgular üretir.
 * **Karar Kuralları (`K06`–`K22`):** Ön tanı ve hedef birim üretir. Öncelik skalası hayati tehlike (`100–75`), sistemik enfeksiyon (`70–50`), acil gözlem (`45–25`) ve düşük risk (`0`) kademelerinden oluşur.
 
-#### Tablo 7.2 - Mantıksal Bilgi Tabanı (22 IF-THEN Kuralı)
+**Tablo 7.2 - Mantıksal Bilgi Tabanı (22 IF-THEN Kuralı)**
 
 | ID | IF Koşulları (VE Bağlacı) | THEN Sonuç / Ön Tanı | Hedef Birim | Öncelik |
 | :-: | :--- | :--- | :--- | :-: |
@@ -791,7 +818,7 @@ Kurallar sabit `if-else` blokları yerine `kural_olustur()` şablonuyla standart
 
 Birden fazla karar kuralı aynı anda tetiklendiğinde `cakisma_coz()` üç kademeli deterministik bir çözüm uygular: (1) en yüksek `oncelik` değeri kazanır; (2) öncelikler eşitse koşul sayısı fazla olan (daha özgül) kural seçilir; (3) her ikisi de eşitse bilgi tabanında önce tanımlanan kural korunur.
 
-#### Tablo 7.3 - Referans Test Vakalarında Tetiklenen Kurallar ve Kazanan Kararlar
+**Tablo 7.3 - Referans Test Vakalarında Tetiklenen Kurallar ve Kazanan Kararlar**
 
 | Vaka | Tetiklenen Kurallar (Çalışma Sırasıyla) | Kazanan Kural (Öncelik) | Hedef Birim |
 | :--- | :--- | :---: | :--- |
@@ -801,7 +828,7 @@ Birden fazla karar kuralı aynı anda tetiklendiğinde `cakisma_coz()` üç kade
 
 ### 7.5. `modules/modul4_kurallar.py` Kod Yapısı
 
-#### Tablo 7.4 - Bilgi Tabanı Bileşenleri
+**Tablo 7.4 - Bilgi Tabanı Bileşenleri**
 
 | Bileşen | Görevi |
 | :--- | :--- |
@@ -815,7 +842,7 @@ Birden fazla karar kuralı aynı anda tetiklendiğinde `cakisma_coz()` üç kade
 
 ## 8. Çıkarım Motoru, İleri Zincirleme ve Açıklanabilirlik (Modül 4B)
 
-> **Sorumlu Üye:** Agah Faruk Küçük (8. Üye, `B241200004`) | **Kaynak Dosya:** [modules/modul4_cikarim.py](../modules/modul4_cikarim.py)
+> **Sorumlu Üye:** Agah Faruk Küçük (8. Üye, `B241200004`) | **Kaynak Dosya:** `modules/modul4_cikarim.py`
 
 ### 8.1. Modülün Amacı ve Sistem Akışındaki Yeri
 
@@ -876,7 +903,7 @@ ates_var + lokositoz
 
 ### 8.4. Odaklı Test Senaryoları ve Doğrulama
 
-#### Tablo 8.1 - Çıkarım Motoru Odaklı Doğrulama Senaryoları
+**Tablo 8.1 - Çıkarım Motoru Odaklı Doğrulama Senaryoları**
 
 | Test Senaryosu | Beklenen Hedef Birim | Doğrulanan Kural Akışı |
 | :--- | :--- | :--- |
@@ -891,7 +918,7 @@ Tüm odaklı senaryolarda ve Modül 5 entegrasyonu tamamlandıktan sonra yürüt
 
 ### 8.5. `modules/modul4_cikarim.py` Kod Yapısı
 
-#### Tablo 8.2 - Çıkarım Motoru Fonksiyon Özeti
+**Tablo 8.2 - Çıkarım Motoru Fonksiyon Özeti**
 
 | Fonksiyon | Görevi |
 | :--- | :--- |
@@ -902,7 +929,7 @@ Tüm odaklı senaryolarda ve Modül 5 entegrasyonu tamamlandıktan sonra yürüt
 
 ## 9. Bulanık Mantık (Mamdani) Triyaj Denetleyicisi (Modül 5)
 
-> **Sorumlu Üye:** Yusuf İslam Kaya (9. Üye, `B241200030`) | **Kaynak Dosya:** [modules/modul5_fuzzy.py](../modules/modul5_fuzzy.py)
+> **Sorumlu Üye:** Yusuf İslam Kaya (9. Üye, `B241200030`) | **Kaynak Dosya:** `modules/modul5_fuzzy.py`
 
 ### 9.1. Modülün Amacı ve Sistem Akışındaki Yeri
 
@@ -941,7 +968,7 @@ $$
 \mu_{\text{yamuk}}(x; a, b, c, d) = \begin{cases} 0, & x \le a \text{ veya } x \ge d \\ 1, & b \le x \le c \\ \dfrac{x - a}{b - a}, & a < x < b \\ \dfrac{d - x}{d - c}, & c < x < d \end{cases}
 $$
 
-#### Tablo 9.1 - Girdi ve Çıktı Değişkenlerinin Dilsel Kümeleri ve Parametreleri
+**Tablo 9.1 - Girdi ve Çıktı Değişkenlerinin Dilsel Kümeleri ve Parametreleri**
 
 | Değişken | Birim | Dilsel Kümeler ve Köşe Noktaları | Fonksiyon Tipi |
 | :--- | :--- | :--- | :--- |
@@ -958,7 +985,7 @@ $$
 
 `mamdani_cikarim(uyelikler, gogus_agrisi, yas=35)` fonksiyonu 10 klinik kuralı işletir; `VE` bağlacı için `min`, `VEYA` bağlacı için `max` operatörünü uygular. Aynı çıktı kümesini tetikleyen kuralların birleşik ateşleme gücü $\alpha_k = \max_i(\mu_{\text{kural}_i})$ olarak hesaplanır.
 
-#### Tablo 9.2 - Mamdani Bulanık Çıkarım Kuralları (`K1`–`K10`)
+**Tablo 9.2 - Mamdani Bulanık Çıkarım Kuralları (`K1`–`K10`)**
 
 | Kural | Koşul (IF) | Sonuç (THEN) | Operatör / Ağırlık |
 | :-: | :--- | :--- | :--- |
@@ -987,7 +1014,7 @@ $$
 
 ### 9.5. Deneysel Test Senaryoları ve Doğrulanan Sonuçlar
 
-#### Tablo 9.3 - Farklı Klinik Profillerde `bulanik_triyaj_hesapla()` Canlı Test Sonuçları
+**Tablo 9.3 - Farklı Klinik Profillerde `bulanik_triyaj_hesapla()` Canlı Test Sonuçları**
 
 | Test Vakası | Vital Bulgular (Ateş / Nabız / Tansiyon / Ağrı) | Göğüs Ağrısı | Hesaplanan Puan ($z^*$) | Risk Seviyesi | Aktif Çıktı Kümeleri ($\alpha$) |
 | :--- | :--- | :-: | :-: | :-: | :--- |
@@ -1012,7 +1039,7 @@ $$
 
 ## 10. Grafik Arayüz (GUI), Sistem Entegrasyonu ve Uçtan Uca Test
 
-> **Sorumlu Üye:** Zehra Ebrar Erbağ (10. Üye, `B241200043`) | **Kaynak Dosya:** [gui/app.py](../gui/app.py)
+> **Sorumlu Üye:** Zehra Ebrar Erbağ (10. Üye, `B241200043`) | **Kaynak Dosya:** `gui/app.py`
 
 ### 10.1. Modülün Amacı ve Sistem Akışındaki Yeri
 
@@ -1080,7 +1107,7 @@ $$
 
 Güncel kod tabanı üzerinde ortak `test_senaryolari.py` vakaları (`HastaneDurumu(1, 1, 2, 3)`, `derinlik = 4`) hem **GUI tekil analiz modunda** (her vaka taze başlangıç kapasitesiyle) hem de **CLI ardışık modunda** (tek `SistemOrtak` üzerinde kaynaklar eksilerek) çalıştırılmış ve aşağıdaki kesin sonuçlar doğrulanmıştır:
 
-#### Tablo 10.1 - Referans Test Vakalarında 5 Modül Uçtan Uca Test Özeti (GUI Modu: Taze Kapasite `1/1/2/3`)
+**Tablo 10.1 - Referans Test Vakalarında 5 Modül Uçtan Uca Test Özeti (GUI Modu: Taze Kapasite `1/1/2/3`)**
 
 | Vaka | Klinik Bulgular Özeti | Modül 4 (Ana Ön Tanı $\rightarrow$ Hedef) | Modül 5 (Puan / Risk) | Modül 3 (Atanan, Fayda, MM$\to$AB, Tasarruf) | Modül 2 (`A*` Maliyeti / Düğüm) |
 | :--- | :--- | :--- | :-: | :-: | :-: |
@@ -1088,7 +1115,7 @@ Güncel kod tabanı üzerinde ortak `test_senaryolari.py` vakaları (`HastaneDur
 | **H-002 — Ayşe Demir (42Y)** | Ateş `38.0°C`, Nabız `104`, KB `135/85`, Ağrı `5`, WBC `11400` | SIRS / Sistemik Enfeksiyon $\rightarrow$ `DAHILIYE_SERVISI` | `55.46` (*Yüksek*) | `DAHILIYE_SERVISI`, `79.64`, `49 -> 30` (**%38.78**) | `132.0` (`16`) |
 | **H-003 — Mehmet Kaya (24Y)** | Ateş `36.8°C`, Nabız `76`, KB `115/75`, Ağrı `2`, WBC `7200` | Ayaktan Poliklinik Muayenesi $\rightarrow$ `YESIL_ALAN` | `14.34` (*Düşük*) | `YESIL_ALAN`, `10.60`, `49 -> 30` (**%38.78**) | `32.0` (`3`) |
 
-#### Tablo 10.2 - Ardışık CLI Yürütmesi (`python test_senaryolari.py`, Tek `SistemOrtak` Üzerinde)
+**Tablo 10.2 - Ardışık CLI Yürütmesi (`python test_senaryolari.py`, Tek `SistemOrtak` Üzerinde)**
 
 | Sıra / Vaka | Aciliyet Puanı (Risk) | Atanan Birim | Düğüm (MM $\rightarrow$ AB) | Budama Tasarrufu | İşlem Sonrası Kalan Kapasite (YBÜ/Amel./Ekip/Planlı) |
 | :--- | :-: | :--- | :-: | :-: | :-: |
@@ -1098,7 +1125,7 @@ Güncel kod tabanı üzerinde ortak `test_senaryolari.py` vakaları (`HastaneDur
 
 *(Ardışık akışta `H-001` tek YBÜ yatağını doldurduğu için `H-002` ve `H-003` vakalarında `MIN` oyuncusunun YBÜ rezerve hamlesi kapanmış, oyun ağacı `49` düğümden `21` düğüme daralmış ve Alfa-Beta budama her iki vakada `%28.57` tasarruf sağlamıştır.)*
 
-#### Tablo 10.3 - Birinci Senaryo İçin 5 Arama Algoritması Karşılaştırması (`ACIL_GIRIS -> KARDIYOLOJI_YBU`)
+**Tablo 10.3 - Birinci Senaryo İçin 5 Arama Algoritması Karşılaştırması (`ACIL_GIRIS -> KARDIYOLOJI_YBU`)**
 
 | Algoritma | Toplam Maliyet $g(n)$ | Genişletilen Düğüm | Optimalite | İzlenen Güzergah Özeti |
 | :--- | :-: | :-: | :-: | :--- |
@@ -1122,9 +1149,20 @@ Bütünleşik sistem beş yapay zeka yaklaşımını tek bir tutarlı karar dest
 
 ---
 
+## Kaynakça
+
+1. Russell, S., & Norvig, P. (2020). *Artificial Intelligence: A Modern Approach* (4th ed.). Pearson. *(Ajan mimarisi ve PEAS, ortam karakterizasyonu, bilgisiz/bilgili arama algoritmaları, Minimax ve $\alpha-\beta$ budama, önermesel mantık ve ileri zincirleme temel referansı.)*
+2. Hart, P. E., Nilsson, N. J., & Raphael, B. (1968). A formal basis for the heuristic determination of minimum cost paths. *IEEE Transactions on Systems Science and Cybernetics*, 4(2), 100–107. *($A^*$ algoritması ve kabul edilebilir/tutarlı sezgisel fonksiyon koşulları.)*
+3. Knuth, D. E., & Moore, R. W. (1975). An analysis of alpha-beta pruning. *Artificial Intelligence*, 6(4), 293–326. *(Sıfır toplamlı oyun ağaçlarında Alfa-Beta budamanın optimalite ve $O(b^{d/2})$ karmaşıklık analizi.)*
+4. Zadeh, L. A. (1965). Fuzzy sets. *Information and Control*, 8(3), 338–353. *(Bulanık küme kuramı ve üyelik fonksiyonlarının matematiksel temelleri.)*
+5. Mamdani, E. H., & Assilian, S. (1975). An experiment in linguistic synthesis with a fuzzy logic controller. *International Journal of Man-Machine Studies*, 7(1), 1–13. *(Mamdani min-max bulanık çıkarım mekanizması ve Centroid durulaştırma yaklaşımı.)*
+6. Buchanan, B. G., & Shortliffe, E. H. (1984). *Rule-Based Expert Systems: The MYCIN Experiments of the Stanford Heuristic Programming Project*. Addison-Wesley. *(Tıbbi karar destek sistemlerinde kural tabanlı bilgi gösterimi ve açıklanabilirlik izleri.)*
+
+---
+
 ## Ek A. Hastane Yerleşkesi Kat Planları, Düğüm/Kenar Tabloları ve Graf Entegrasyon Arayüzü
 
-> **Kaynak:** [modules/modul1_ajan.py](../modules/modul1_ajan.py), [docs/modul1_peas_ve_graf_tasarimi.md](modul1_peas_ve_graf_tasarimi.md) (Metehan Şahin, `B251200353`)
+> **Sorumlu Üye:** Metehan Şahin (2. Üye, `B251200353`) | **Kaynak Dosya:** `modules/modul1_ajan.py`
 
 Bu ek bölüm, Bölüm 2'de özetlenen 2 bloklu, 3 katlı, 30 düğümlü ve 39 bağlantılı hastane yerleşkesi grafı $G = (V, E)$ için kat planı şemalarını, tüm kenar maliyetlerini, düğüm koordinatlarını, takma ad eşlemelerini ve modüller arası programlama arayüzünü (API) eksiksiz referans olarak sunar.
 
@@ -1170,7 +1208,7 @@ Bu ek bölüm, Bölüm 2'de özetlenen 2 bloklu, 3 katlı, 30 düğümlü ve 39 
                                       +-------------------42-------------------+
 ```
 
-#### Tablo A.1 - Kat 0 Kenar Bağlantıları ve Maliyetleri (15 Koridor)
+**Tablo A.1 - Kat 0 Kenar Bağlantıları ve Maliyetleri (15 Koridor)**
 
 | Kaynak Düğüm | Hedef Düğüm | Toplam Maliyet | Mesafe + Ek | Geçiş Tipi |
 | :--- | :--- | :-: | :-: | :--- |
@@ -1210,7 +1248,7 @@ Bu ek bölüm, Bölüm 2'de özetlenen 2 bloklu, 3 katlı, 30 düğümlü ve 39 
                                                         [AMELIYATHANE_1]  [AMELIYATHANE_2]
 ```
 
-#### Tablo A.2 - Kat 1 Kenar Bağlantıları ve Maliyetleri (10 Koridor)
+**Tablo A.2 - Kat 1 Kenar Bağlantıları ve Maliyetleri (10 Koridor)**
 
 | Kaynak Düğüm | Hedef Düğüm | Toplam Maliyet | Mesafe + Ek | Geçiş Tipi |
 | :--- | :--- | :-: | :-: | :--- |
@@ -1241,7 +1279,7 @@ Bu ek bölüm, Bölüm 2'de özetlenen 2 bloklu, 3 katlı, 30 düğümlü ve 39 
           [NOROLOJI_INME]  [DAHILIYE_SERVISI]      [ECZANE_ROBOT_USSU]
 ```
 
-#### Tablo A.3 - Kat 2 Kenar Bağlantıları ve Maliyetleri (6 Koridor)
+**Tablo A.3 - Kat 2 Kenar Bağlantıları ve Maliyetleri (6 Koridor)**
 
 | Kaynak Düğüm | Hedef Düğüm | Toplam Maliyet | Mesafe + Ek | Geçiş Tipi |
 | :--- | :--- | :-: | :-: | :--- |
@@ -1252,7 +1290,7 @@ Bu ek bölüm, Bölüm 2'de özetlenen 2 bloklu, 3 katlı, 30 düğümlü ve 39 
 | `SERVIS_KORIDORU_K2` | `B_ASANSOR_K2` | 45 | 43 + 2 | `koridor` |
 | `B_ASANSOR_K2` | `ECZANE_ROBOT_USSU` | 15 | 14 + 1 | `koridor` |
 
-#### Tablo A.4 - Dikey Geçişler (3 Asansör Şaftı + 2 Personel Merdiveni | 8 Bağlantı)
+**Tablo A.4 - Dikey Geçişler (3 Asansör Şaftı + 2 Personel Merdiveni | 8 Bağlantı)**
 
 | Geçiş Türü | Bağlanan Düğümler | Maliyet | Sedye Uygun | Açıklama |
 | :--- | :--- | :-: | :-: | :--- |
@@ -1264,7 +1302,7 @@ Bu ek bölüm, Bölüm 2'de özetlenen 2 bloklu, 3 katlı, 30 düğümlü ve 39 
 
 ### A.2. Düğüm ve Koordinat Tabloları (30 Düğüm)
 
-#### Tablo A.5 - Kat 0 (Zemin Kat) Düğümleri (13 Düğüm)
+**Tablo A.5 - Kat 0 (Zemin Kat) Düğümleri (13 Düğüm)**
 
 | Düğüm ID | Birim Adı | `(x, y)` | Blok / Bölge |
 | :--- | :--- | :-: | :--- |
@@ -1282,7 +1320,7 @@ Bu ek bölüm, Bölüm 2'de özetlenen 2 bloklu, 3 katlı, 30 düğümlü ve 39 
 | `GENEL_ASANSOR_K0` | Genel Hasta/Ziyaretçi Asansörü (Kat 0) | `(45, 42)` | A Blok / `gecis` |
 | `B_ASANSOR_K0` | B Blok Cerrahi ve Servis Asansörü (Kat 0) | `(80, 26)` | B Blok / `cerrahi` |
 
-#### Tablo A.6 - Kat 1 Düğümleri (10 Düğüm)
+**Tablo A.6 - Kat 1 Düğümleri (10 Düğüm)**
 
 | Düğüm ID | Birim Adı | `(x, y)` | Blok / Bölge |
 | :--- | :--- | :-: | :--- |
@@ -1297,7 +1335,7 @@ Bu ek bölüm, Bölüm 2'de özetlenen 2 bloklu, 3 katlı, 30 düğümlü ve 39 
 | `AMELIYATHANE_1` | Acil Cerrahi Ameliyathane-1 | `(65, 12)` | B Blok / `kritik` |
 | `AMELIYATHANE_2` | Planlı Operasyon Ameliyathane-2 | `(95, 12)` | B Blok / `cerrahi` |
 
-#### Tablo A.7 - Kat 2 Düğümleri (7 Düğüm)
+**Tablo A.7 - Kat 2 Düğümleri (7 Düğüm)**
 
 | Düğüm ID | Birim Adı | `(x, y)` | Blok / Bölge |
 | :--- | :--- | :-: | :--- |
@@ -1315,7 +1353,7 @@ Küçük/büyük harf, Türkçe karakter ve boşluk/tire farkları `id_duzenle()
 
 ### A.4. Hazır Test Haritaları ve Programlama Arayüzü
 
-#### Tablo A.8 - `test_haritalarini_getir()` Test Haritası Paketi
+**Tablo A.8 - `test_haritalarini_getir()` Test Haritası Paketi**
 
 | Anahtar | Kurucu Fonksiyon | Açıklama |
 | :--- | :--- | :--- |
