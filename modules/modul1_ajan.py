@@ -7,7 +7,7 @@
 
 # burda list.pop(0) yavas kalmasin diye deque kullandim
 from collections import deque
-# kus ucusu (oklid) mesafe hesabinda karekok icin
+# koordinat ve maliyetlerde sonlu sayi (isfinite) kontrolu icin
 import math
 
 try:
@@ -235,7 +235,7 @@ def ortam_karakterizasyonunu_getir():
         },
         {
             "ozellik": "Belirlenebilirlik",
-            "deger": "Stokastik (Stochastic)",
+            "deger": "Stokastik (Stochastic | Rota Alt Problemi: Deterministik)",
             "gerekce": (
                 "Hastanın durumu müdahaleye rağmen kötüleşebilir, asansör arızalanabilir "
                 "ya da aynı anda birden fazla acil gelebilir. Aynı karar her seferinde "
@@ -378,6 +378,7 @@ class HastaneGrafi:
         aday = "_".join(
             "".join(harfler.get(ch, ch) for ch in temiz)
             .replace("-", " ")
+            .replace("_", " ")
             .upper()
             .split()
         )
@@ -427,6 +428,10 @@ class HastaneGrafi:
         uzerine_yaz=False,
     ):
         # Düğüm ekler veya uzerine_yaz=True iken günceller.
+        if not isinstance(dugum, Dugum):
+            raise TypeError("Düğüm bilgisi Dugum nesnesi olmalıdır.")
+        if not isinstance(dugum.ad, str) or not dugum.ad.strip():
+            raise ValueError("Düğüm adı boş olmayan bir metin olmalıdır.")
         dugum_id = self.id_duzenle(dugum.dugum_id, takma_ad_kullan=False)
         if not dugum_id:
             raise ValueError("Düğüm ID boş olamaz.")
@@ -439,37 +444,44 @@ class HastaneGrafi:
 
         yeni_kopya = self._dugum_kopyala(dugum, dugum_id=dugum_id)
 
-        # guncellerken hem guncel hem varsayilan maliyet a* alt sinirinin altina dusmesin
+        # guncellerken konum degistiyse hem guncel hem varsayilan maliyet a* alt sinirinin altina dusmesin
         degisecek_kenarlar = []
         if dugum_id in self.dugumler:
-            for (a, b), detay in self.kenar_detaylari.items():
-                if a == dugum_id or b == dugum_id:
-                    da = yeni_kopya if a == dugum_id else self.dugumler[a]
-                    db = yeni_kopya if b == dugum_id else self.dugumler[b]
-                    fiziksel = abs(da.x - db.x) + abs(da.y - db.y)
-                    asgari = self._kenar_asgari_maliyeti(da, db)
+            eski_dugum = self.dugumler[dugum_id]
+            konum_degisti = (
+                eski_dugum.x != yeni_kopya.x
+                or eski_dugum.y != yeni_kopya.y
+                or eski_dugum.kat != yeni_kopya.kat
+            )
+            if konum_degisti:
+                for (a, b), detay in self.kenar_detaylari.items():
+                    if a == dugum_id or b == dugum_id:
+                        da = yeni_kopya if a == dugum_id else self.dugumler[a]
+                        db = yeni_kopya if b == dugum_id else self.dugumler[b]
+                        fiziksel = abs(da.x - db.x) + abs(da.y - db.y)
+                        asgari = self._kenar_asgari_maliyeti(da, db)
 
-                    mevcut_maliyet = self.maliyet_getir(a, b)
-                    yeni_mevcut = mevcut_maliyet
-                    if mevcut_maliyet is not None:
-                        yeni_mevcut = self._alt_sinirla_dogrula(
-                            mevcut_maliyet,
-                            asgari,
-                            f"Düğüm güncellemesi ({dugum_id}) {a}->{b} kenarının güncel maliyetinde A* alt sınırını ({asgari}) ihlal ediyor.",
+                        mevcut_maliyet = self.maliyet_getir(a, b)
+                        yeni_mevcut = mevcut_maliyet
+                        if mevcut_maliyet is not None:
+                            yeni_mevcut = self._alt_sinirla_dogrula(
+                                mevcut_maliyet,
+                                asgari,
+                                f"Düğüm güncellemesi ({dugum_id}) {a}->{b} kenarının güncel maliyetinde A* alt sınırını ({asgari}) ihlal ediyor.",
+                            )
+
+                        varsayilan_maliyet = detay.get("varsayilan_maliyet")
+                        yeni_varsayilan = varsayilan_maliyet
+                        if varsayilan_maliyet is not None:
+                            yeni_varsayilan = self._alt_sinirla_dogrula(
+                                varsayilan_maliyet,
+                                asgari,
+                                f"Düğüm güncellemesi ({dugum_id}) {a}->{b} kenarının varsayılan maliyetinde A* alt sınırını ({asgari}) ihlal ediyor.",
+                            )
+
+                        degisecek_kenarlar.append(
+                            (a, b, fiziksel, asgari, yeni_mevcut, yeni_varsayilan)
                         )
-
-                    varsayilan_maliyet = detay.get("varsayilan_maliyet")
-                    yeni_varsayilan = varsayilan_maliyet
-                    if varsayilan_maliyet is not None:
-                        yeni_varsayilan = self._alt_sinirla_dogrula(
-                            varsayilan_maliyet,
-                            asgari,
-                            f"Düğüm güncellemesi ({dugum_id}) {a}->{b} kenarının varsayılan maliyetinde A* alt sınırını ({asgari}) ihlal ediyor.",
-                        )
-
-                    degisecek_kenarlar.append(
-                        (a, b, fiziksel, asgari, yeni_mevcut, yeni_varsayilan)
-                    )
 
         varsayilan_detay = {
             "blok": "A Blok",
@@ -699,11 +711,13 @@ class HastaneGrafi:
             if k["kat_kaynak"] == kat and k["kat_hedef"] == kat
         ]
 
-    def dikey_kenarlari_getir(self, sadece_sedye_uygun=False):
+    def dikey_kenarlari_getir(self, sadece_sedye_uygun=False, steril_izin=True):
         # katlar arasi asansor ve merdiven kenarlari
         return [
             k
-            for k in self.tum_kenarlari_getir(sadece_sedye_uygun=sadece_sedye_uygun)
+            for k in self.tum_kenarlari_getir(
+                sadece_sedye_uygun=sadece_sedye_uygun, steril_izin=steril_izin
+            )
             if k["kat_kaynak"] != k["kat_hedef"]
         ]
 
@@ -732,15 +746,19 @@ class HastaneGrafi:
         return guncellenen > 0
 
     def _gecerli_asansor_saftlari(self):
-        # graftaki asansör kenarlarından geçerli asansör isimlerini çıkarıyo
+        # graftaki dikey asansör kenarlarından geçerli asansör isimlerini çıkarıyo
         saftlar = set()
-        for (u, _), detay in self.kenar_detaylari.items():
-            if "asansor" in detay.get("gecis_tipi", "") and "_K" in u:
+        for (u, v), detay in self.kenar_detaylari.items():
+            if (
+                "asansor" in detay.get("gecis_tipi", "")
+                and "_K" in u
+                and self.dugumler[u].kat != self.dugumler[v].kat
+            ):
                 saftlar.add(u.rsplit("_K", 1)[0])
         return saftlar
 
     def asansor_arizasi_uygula(self, asansor_koku):
-        """Geçerli asansör şaftının dikey bağlantılarını kapatır; geçersiz adda 0 döner."""
+        """Geçerli asansör şaftının dikey bağlantılarını kapatır; etkilenen yönlü kenar sayısını döner."""
         # bos ya da yanlis asansor adi gelirse hic biseye dokunmadan 0 doner
         kok = self.id_duzenle(asansor_koku, takma_ad_kullan=False)
         if not kok or kok not in self._gecerli_asansor_saftlari():
@@ -750,7 +768,12 @@ class HastaneGrafi:
         kapatilacak_hatlar = [
             (u, v)
             for (u, v), detay in self.kenar_detaylari.items()
-            if "asansor" in detay["gecis_tipi"] and u.startswith(on_ek) and v.startswith(on_ek)
+            if (
+                "asansor" in detay["gecis_tipi"]
+                and u.startswith(on_ek)
+                and v.startswith(on_ek)
+                and self.dugumler[u].kat != self.dugumler[v].kat
+            )
         ]
         kapatilan = 0
         for u, v in kapatilacak_hatlar:
@@ -759,6 +782,7 @@ class HastaneGrafi:
         return kapatilan
 
     def asansor_gecikmesi_uygula(self, asansor_koku, ek_gecikme=40):
+        """Geçerli asansör şaftının dikey bağlantılarına gecikme ekler; etkilenen yönlü kenar sayısını döner."""
         # asansör bozulmamış ama sıra çoksa sadece maliyetini artırır
         if not self._sonlu_sayi_mi(ek_gecikme) or ek_gecikme < 0:
             raise ValueError(f"Asansör gecikmesi sonlu ve negatif olmayan sayı olmalıdır: {ek_gecikme}")
@@ -770,7 +794,12 @@ class HastaneGrafi:
         on_ek = f"{kok}_K"
         etkilenen = 0
         for (u, v), detay in self.kenar_detaylari.items():
-            if "asansor" in detay["gecis_tipi"] and u.startswith(on_ek) and v.startswith(on_ek):
+            if (
+                "asansor" in detay["gecis_tipi"]
+                and u.startswith(on_ek)
+                and v.startswith(on_ek)
+                and self.dugumler[u].kat != self.dugumler[v].kat
+            ):
                 yeni_maliyet = max(detay["asgari_maliyet"], detay["varsayilan_maliyet"] + ek_gecikme)
                 for i, (komsu_id, _) in enumerate(self.komsuluk[u]):
                     if komsu_id == v:
@@ -885,9 +914,14 @@ class HastaneGrafi:
 
     def sezgisel_uygunluk_kontrolu(self, kat_carpani=10):
         # A* dogru calissin diye h(n) gercek maliyeti gecemez, kenar_ekle ile ayni alt sinir kurali kullanilir
+        if not self._sonlu_sayi_mi(kat_carpani) or kat_carpani < 0:
+            raise ValueError(
+                f"Kat çarpanı sonlu ve negatif olmayan bir sayı olmalıdır: {kat_carpani}"
+            )
         ihlaller = []
-        for (u, v), _ in self.kenar_detaylari.items():
+        for (u, v), detay in self.kenar_detaylari.items():
             maliyet = self.maliyet_getir(u, v)
+            varsayilan = detay.get("varsayilan_maliyet")
             d1 = self.dugumler[u]
             d2 = self.dugumler[v]
             en_az = self._kenar_asgari_maliyeti(d1, d2, kat_carpani=kat_carpani)
@@ -895,6 +929,10 @@ class HastaneGrafi:
             if maliyet < en_az:
                 ihlaller.append(
                     f"{u}->{v}: maliyet ({maliyet}) < asgari ({en_az:.2f})"
+                )
+            if varsayilan is not None and varsayilan < en_az:
+                ihlaller.append(
+                    f"{u}->{v}: varsayilan_maliyet ({varsayilan}) < asgari ({en_az:.2f})"
                 )
 
         return len(ihlaller) == 0, ihlaller
