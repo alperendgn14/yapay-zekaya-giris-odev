@@ -1,5 +1,5 @@
 # Modül 3 - Rekabetçi Karar Ajanı & Minimax Algoritması (5. Rol)
-#Eren Utku Çakar (feat/modul3-minimax)
+# Eren Utku Çakar
 # Hastanedeki kısıtlı kaynakların (YBÜ yatağı, ameliyathane, cerrahi ekip)
 # Acil Triyaj Masası (MAX) ile Planlı Operasyon Yönetimi (MIN) arasındaki
 # sıfır toplamlı oyun ağacı üzerinde dağılımını hesaplar.

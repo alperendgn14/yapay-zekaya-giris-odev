@@ -1,4 +1,4 @@
-# Modül 3 - Teknik Rapor
+# Modül 3 - minimax_teknik_rapor
 
 Ders: ISE 315 - Yapay Zekaya Giriş  
 Konu: Akıllı Hastane ve Otonom Acil Müdahale Sistemi (Modül 3: Kritik Kaynak Dağıtımı ve Minimax Algoritması)  
@@ -111,3 +111,4 @@ Kod dosyası herhangi bir harici yapay zeka kütüphanesi kullanılmadan, modül
 * **`yedek_statik_degerlendir(durum)`:** Modül tek başına test edildiğinde veya 6. üyenin fonksiyonu henüz bağlanmadığında yaprak düğümleri klinik aciliyet ağırlığı, alternatif havuz maliyeti (`-12.0`), planlı operasyon erteleme cezası (`-65.0`), ileri derinlik acil vaka karşılama ödülü (`+28.0`) ve serbest kapasite tamponu üzerinden puanlar.
 * **`minimax_hesapla(durum, derinlik, maximizing_mi=None, degerlendir_fonk=None, sayac=None)`:** `derinlik <= 0` ve `durum.sira` tutarlılık kontrolleriyle saf Minimax özyinelemesini yürütür; `maximizing_mi=True` iken en yüksek puanlı çocuk düğümü, `False` iken en düşük puanlı çocuk düğümü seçer ve `sayac["dugum_sayisi"]` üzerinden toplam ziyaret edilen düğüm sayısını kaydeder.
 * **`kaynak_tahsis_et(hastane_durumu, aciliyet_puani, hedef_birim, derinlik=4)`:** `SistemOrtak.vaka_analiz_et()` çağrı imzasıyla uyumlu giriş noktasıdır. Kök `OyunDurumu` nesnesini oluşturup `minimax_hesapla()` sonucuna göre onaylanan vakalarda gerçek `HastaneDurumu` sayaçlarını günceller ve standart `KaynakKarari` nesnesi döndürür.
+
