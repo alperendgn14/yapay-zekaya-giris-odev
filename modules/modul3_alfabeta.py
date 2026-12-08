@@ -1,5 +1,5 @@
 # Modül 3 - Alfa-Beta Budama, Statik Değerlendirme ve Performans Analizi (6. Rol)
-# Yavuz Selim
+# Yavuz Selim Erim
 # Eren'in (5. Rol) kurduğu OyunDurumu ağacı üzerinde Alfa-Beta budama
 # prosedürünü işletir, nihai statik değerlendirme fonksiyonunu hesaplar ve
 # Minimax ile karşılaştırmalı budama performans analizini üretir.
@@ -11,7 +11,7 @@ try:
     from models import HastaneDurumu, KaynakKarari
     from modules.modul3_minimax import OyunDurumu, minimax_hesapla
 except ImportError:
-    # dosya Spyder'da tek başına çalıştırıldığında üst klasörü import yoluna ekle
+    # dosya Spyder'da veya modules/ alt klasöründen tek başına çalıştırıldığında
     import os
     import sys
 
@@ -59,11 +59,15 @@ def statik_degerlendir(durum):
 
     # 3. Planlı operasyonların korunması (MIN oyuncusunun temel hedefi)
     # Acil müdahale için planlı ameliyat iptal edildiyse ciddi ceza uygulanır
-    skor -= durum.ertelenen_planli * 40.0
+    skor -= durum.ertelenen_planli * 65.0
     # Henüz yapılamamış bekleyen planlı ameliyat yükü
     skor -= hd.planli_ameliyat_sayisi * 6.0
 
-    # 4. Gelecek acil vakalar için elde tutulan kritik kaynak rezervi bonusu
+    # 4. İleri derinliklerde (adim >= 2) gelecek olası acil vakaları karşılama öngörüsü
+    skor += durum.ek_acil_karsilanan * 28.0
+    skor -= durum.ek_acil_kacirilan * 12.0
+
+    # 5. Gelecek acil vakalar için elde tutulan kritik kaynak rezervi bonusu
     kaynak_rezervi = (
         (hd.bos_ybu_yatagi * 10.0)
         + (hd.bos_ameliyathane * 12.0)
@@ -78,30 +82,50 @@ def statik_degerlendir(durum):
 # 2) ALFA-BETA BUDAMA PROSEDÜRÜ
 # ---------------------------------------------------------------------------
 
-def alfabeta_hesapla(durum, derinlik, alfa, beta, maximizing_mi, degerlendir_fonk=None, sayac=None):
+def alfabeta_hesapla(
+    durum,
+    derinlik,
+    alfa=float("-inf"),
+    beta=float("inf"),
+    maximizing_mi=None,
+    degerlendir_fonk=None,
+    sayac=None,
+):
     """
     Minimax ağacı üzerinde Alfa-Beta budama (Alpha-Beta Pruning) uygular.
     - alfa: MAX oyuncusunun şu ana kadar garanti altına aldığı en yüksek puan.
     - beta: MIN oyuncusunun şu ana kadar garanti altına aldığı en düşük puan.
-    - beta <= alfa koşulu sağlandığında kalan kardeş dallar budanır.
+    - beta <= alfa koşulu sağlandığında geride taranmamış kardeş dal varsa budanır.
     """
     if degerlendir_fonk is None:
         degerlendir_fonk = statik_degerlendir
     if sayac is None:
         sayac = {"dugum_sayisi": 0, "budanan_dal": 0}
+    else:
+        sayac.setdefault("dugum_sayisi", 0)
+        sayac.setdefault("budanan_dal", 0)
+
+    if durum.sira not in ("MAX", "MIN"):
+        raise ValueError(f"Geçersiz durum sırası: {durum.sira}")
+
+    # maximizing_mi parametresi durum.sira ile her zaman tutarlı tutulur
+    aktif_max_mi = (durum.sira == "MAX") if maximizing_mi is None else bool(maximizing_mi)
+    if aktif_max_mi != (durum.sira == "MAX"):
+        aktif_max_mi = (durum.sira == "MAX")
 
     sayac["dugum_sayisi"] += 1
 
-    # Bitiş koşulu: Derinlik sınırına gelindi veya kaynaklar tamamen tükendi
-    if derinlik == 0 or durum.oyun_bitti_mi():
+    # Bitiş koşulu: Derinlik sınırına gelindi (derinlik <= 0) veya kaynaklar tamamen tükendi
+    if derinlik <= 0 or durum.oyun_bitti_mi():
         return degerlendir_fonk(durum), None
 
     olasi_durumlar = durum.olasi_hamleleri_getir()
+    toplam_cocuk = len(olasi_durumlar)
     en_iyi_cocuk = None
 
-    if maximizing_mi:
+    if aktif_max_mi:
         en_yuksek_puan = float("-inf")
-        for cocuk in olasi_durumlar:
+        for idx, cocuk in enumerate(olasi_durumlar):
             puan, _ = alfabeta_hesapla(
                 cocuk, derinlik - 1, alfa, beta, False, degerlendir_fonk, sayac
             )
@@ -112,16 +136,18 @@ def alfabeta_hesapla(durum, derinlik, alfa, beta, maximizing_mi, degerlendir_fon
             if en_yuksek_puan > alfa:
                 alfa = en_yuksek_puan
 
-            # Beta kesmesi (Beta cut-off): MIN üst düğümde bu dala izin vermeyecek
+            # Beta kesmesi (Beta cut-off): Yalnızca geride budanacak kardeş dal varsa sayacı artır
             if beta <= alfa:
-                sayac["budanan_dal"] += 1
+                kalan_dal = toplam_cocuk - 1 - idx
+                if kalan_dal > 0:
+                    sayac["budanan_dal"] += kalan_dal
                 break
 
         return en_yuksek_puan, en_iyi_cocuk
 
     else:
         en_dusuk_puan = float("inf")
-        for cocuk in olasi_durumlar:
+        for idx, cocuk in enumerate(olasi_durumlar):
             puan, _ = alfabeta_hesapla(
                 cocuk, derinlik - 1, alfa, beta, True, degerlendir_fonk, sayac
             )
@@ -132,9 +158,11 @@ def alfabeta_hesapla(durum, derinlik, alfa, beta, maximizing_mi, degerlendir_fon
             if en_dusuk_puan < beta:
                 beta = en_dusuk_puan
 
-            # Alfa kesmesi (Alpha cut-off): MAX üst düğümde daha iyi bir yol bulmuş durumda
+            # Alfa kesmesi (Alpha cut-off): Yalnızca geride budanacak kardeş dal varsa sayacı artır
             if beta <= alfa:
-                sayac["budanan_dal"] += 1
+                kalan_dal = toplam_cocuk - 1 - idx
+                if kalan_dal > 0:
+                    sayac["budanan_dal"] += kalan_dal
                 break
 
         return en_dusuk_puan, en_iyi_cocuk
@@ -222,7 +250,7 @@ def performans_analizi_yap(hastane_durumu, aciliyet_puani, hedef_birim, derinlik
 
     mm_dugum = mm_sayac["dugum_sayisi"]
     ab_dugum = ab_sayac["dugum_sayisi"]
-    budanan_dugum = mm_dugum - ab_dugum
+    budanan_dugum = max(0, mm_dugum - ab_dugum)
     tasarruf_yuzdesi = round((budanan_dugum / mm_dugum) * 100, 2) if mm_dugum > 0 else 0.0
 
     return {
@@ -275,16 +303,17 @@ if __name__ == "__main__":
         )
         analiz = performans_analizi_yap(ornek_hd, puan, birim, derinlik=4)
         skor_str = f"{analiz['minimax_skor']}/{analiz['alfabeta_skor']}"
+        tasarruf_str = f"%{analiz['tasarruf_yuzdesi']:.2f}"
         print(
             f"{ad:<34}{skor_str:>14}{analiz['minimax_dugum']:>10}"
             f"{analiz['alfabeta_dugum']:>10}{analiz['budanan_dugum']:>9}"
-            f"%{analiz['tasarruf_yuzdesi']:>8.2f}"
+            f"{tasarruf_str:>10}"
         )
 
     # 2. Ardışık kriz simülasyonu (kaynaklar tükenirken karar değişimi)
     print("\n" + "-" * 88)
     print("ARDIŞIK KRİZ SİMÜLASYONU (kaynak_tahsis_et Entegrasyon Testi)")
-    print("-" * 88)
+    print("=" * 88)
 
     hastane = HastaneDurumu(
         bos_ybu_yatagi=1,
@@ -294,19 +323,29 @@ if __name__ == "__main__":
     )
 
     kriz_sirasi = [
+        # H-001: Ana YBÜ müsait -> doğrudan KARDIYOLOJI_YBU tahsis edilir (bos_ybu_yatagi: 1 -> 0)
         ("H-001 (Kritik - Kardiyoloji)", 92.0, "kardiyoloji_ybu"),
-        ("H-002 (Kritik - İkinci YBÜ Talebi)", 89.0, "KARDIYOLOJI_YBU"),  # Yedek GENEL_YBU'ya kaymalı
-        ("H-003 (Kritik - Üçüncü YBÜ Talebi)", 85.0, "GENEL_YBU"),       # YBÜ kalmadı -> Reddetmeli
+        # H-002: Ana YBÜ dolu (0) -> ayrı yedek havuz olan KIRMIZI_ALAN tahsis edilir (ekip: 2 -> 1)
+        ("H-002 (Kritik - İkinci YBÜ Talebi)", 89.0, "KARDIYOLOJI_YBU"),
+        # H-003: YBÜ (0) ve KIRMIZI_ALAN ekip (1) müsait -> alternatif KIRMIZI_ALAN tahsis edilir (ekip: 1 -> 0)
+        ("H-003 (Kritik - Üçüncü YBÜ Talebi)", 85.0, "GENEL_YBU"),
+        # H-004: Ameliyathane var (1) ama ekip (0) tükendiği için tahsis reddedilir -> None
         ("H-004 (Kritik - Acil Ameliyat)", 95.0, "AMELIYATHANE_1"),
     ]
 
     for vaka_adi, puan, hedef in kriz_sirasi:
         karar = kaynak_tahsis_et(hastane, puan, hedef, derinlik=4)
-        tasarruf = round(
-            ((karar.minimax_dugum_sayisi - karar.alfabeta_dugum_sayisi) / karar.minimax_dugum_sayisi) * 100, 2
+        tasarruf = (
+            round(
+                ((karar.minimax_dugum_sayisi - karar.alfabeta_dugum_sayisi)
+                 / karar.minimax_dugum_sayisi) * 100,
+                2,
+            )
+            if karar.minimax_dugum_sayisi > 0
+            else 0.0
         )
         print(
             f"{vaka_adi:<36} | Tahsis: {str(karar.tahsis_edildi_mi):<5} | "
             f"Birim: {str(karar.atanan_birim):<16} | "
-            f"Düğüm (MM->AB): {karar.minimax_dugum_sayisi}->{karar.alfabeta_dugum_sayisi} (%{tasarruf} tasarruf)"
+            f"Düğüm (MM->AB): {karar.minimax_dugum_sayisi}->{karar.alfabeta_dugum_sayisi} (%{tasarruf:.2f} tasarruf)"
         )
